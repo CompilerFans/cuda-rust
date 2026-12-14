@@ -15,6 +15,7 @@ mod common;
 mod cp_async;
 mod inline_ptx;
 mod loops;
+mod maca;
 mod math_conversions;
 mod matrix_memory;
 mod mma;

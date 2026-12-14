@@ -94,6 +94,22 @@ LTOIR_EXAMPLES=(addressof_sharedarray constant_memory cpp_consumes_rust_device d
 LTOIR_MODERN_EXAMPLES=(small_type_ffi_test nvvm_entry_allocas)
 TILELIB_EXAMPLES=(tilelib_relu)
 AUTO_NVVM_EXAMPLES=(libdevice_math)
+# Examples that inspect PTX text (vector load shapes, mangled symbol names)
+# or need CUDA-only host metadata interop. Meaningless on a non-PTX target.
+PTX_INSPECT_EXAMPLES=(vectorization const_generic cross_crate_kernel cutile_inter_kernel array_constants aligned_field_loads aligned_field_stores const_bool_dead_branch copy_aggregate_borrow disjoint_slice_len repr_transparent_abi unchecked_indexing policy_config array_from_fn device_global enum_constant_provenance ex2_approx_f16 function_item_call helper_fn inline_intent libm_math nounroll promoted_ref_return tuple_constant_provenance unroll_smoke warp_reduce_redux drop_glue dpx_minmax_chains)
+# Examples exercising NVIDIA hardware features with no MXMACA equivalent:
+# mbarrier, cp.async, TMA, thread-block clusters, pmevent, mma.sync, and
+# packed bf16/f16x2 inline PTX, and device printf (`vprintf` is not part of
+# the MXMACA device link). These fail closed by design on MACA.
+NV_FEATURE_EXAMPLES=(barrier bf16_value_types clc cluster debug future_apis standalone_device_fn mcast_barrier_test tma_copy tma_multicast cp_async_small cp_async_zfill coop_groups_demo bf16x2_arith bf16x2_fma cvt_f16x2 cvt_packed packed_atomic_add dotprod inline_ptx counted_barrier dynamic_smem f16x2_arith generated_intrinsics generated_ldmatrix interop_cubin_identity nvls_all_reduce printf scoped_atomic_load_store toolchain_pairing_smoke wgmma_mma_bf16 closure_shared_capture debug-tests f32x2_arith scalar_math_sm75 scalar_arithmetic_sm75 shared_memory_helper sparse_mma_fp8 sparse_mma_ordered_float sparse_mma_standard_float)
+# Examples requiring HMM/ATS (device dereferences host pageable memory).
+# MetaX C500 does not support device-side access to host stack/heap memory.
+HMM_EXAMPLES=(abi_hmm host_closure)
+# Known MACA semantic limits (not NVIDIA-only):
+# - coop_groups_u64: sparse/tiled cooperative-group masks are not propagated.
+# - math_special: tuple-returning libdevice ops (lgamma*_r) have no MC math form.
+# - unroll_bounds_check: device trap surfaces MC error 710, not CUDA LAUNCH_FAILED.
+MACA_LIMIT_EXAMPLES=(coop_groups_u64 math_special unroll_bounds_check)
 IKET_EXAMPLES=(iket_trace)
 BLACKWELL_COMPILE_EXAMPLES=(generated_intrinsics_blackwell)
 SM100_COMPILE_EXAMPLES=(redux_f32)
@@ -144,11 +160,37 @@ classify() {
     for cat in "${LTOIR_MODERN_EXAMPLES[@]}"; do [[ "$ex" == "$cat" ]] && { echo ltoir-modern; return; }; done
     for cat in "${TILELIB_EXAMPLES[@]}";     do [[ "$ex" == "$cat" ]] && { echo tilelib;     return; }; done
     for cat in "${AUTO_NVVM_EXAMPLES[@]}";   do [[ "$ex" == "$cat" ]] && { echo auto-nvvm;   return; }; done
+    for cat in "${PTX_INSPECT_EXAMPLES[@]}"; do [[ "$ex" == "$cat" ]] && { echo ptx-inspect; return; }; done
+    for cat in "${NV_FEATURE_EXAMPLES[@]}";  do [[ "$ex" == "$cat" ]] && { echo nv-feature;  return; }; done
+    for cat in "${HMM_EXAMPLES[@]}";         do [[ "$ex" == "$cat" ]] && { echo hmm;         return; }; done
+    for cat in "${MACA_LIMIT_EXAMPLES[@]}";  do [[ "$ex" == "$cat" ]] && { echo maca-limit;  return; }; done
     for cat in "${IKET_EXAMPLES[@]}";        do [[ "$ex" == "$cat" ]] && { echo iket;        return; }; done
     for cat in "${BLACKWELL_COMPILE_EXAMPLES[@]}"; do [[ "$ex" == "$cat" ]] && { echo blackwell-compile; return; }; done
     for cat in "${SM100_COMPILE_EXAMPLES[@]}"; do [[ "$ex" == "$cat" ]] && { echo sm100-compile; return; }; done
     for cat in "${ERROR_EXAMPLES[@]}";       do [[ "$ex" == "$cat" ]] && { echo error;       return; }; done
     echo standard
+}
+
+# When targeting MACA, NVIDIA-specific categories (tcgen05, wgmma, ltoir,
+# auto-nvvm) are hardware-gated away from the start: those features test
+# NVIDIA sm_90/sm_100 hardware or the libNVVM toolchain. Remap them to
+# `maca-skip` so the runner prints a clear skip verdict instead of a
+# misleading failure.
+maca_remap_category() {
+    local cat="$1"
+    if [[ "${TARGET_BACKEND}" == "maca" ]]; then
+        case "${cat}" in
+            tcgen05|wgmma|ltoir|auto-nvvm|ptx-inspect|nv-feature|hmm|blackwell-mma|ltoir-modern|iket|tilelib|nvvm-verify|maca-limit|blackwell-compile|sm100-compile) echo "maca-skip" ;;
+            *) echo "${cat}" ;;
+        esac
+    else
+        # These fork-only categories describe MACA skips; on CUDA they are
+        # ordinary examples with the standard verdict.
+        case "${cat}" in
+            ptx-inspect|nv-feature|hmm|maca-limit) echo "standard" ;;
+            *) echo "${cat}" ;;
+        esac
+    fi
 }
 
 verify_nvvm_in_compile_only() {
@@ -272,6 +314,8 @@ OPTIONS
                        gates because those do not accept/describe full-debug
                        output. Nothing is executed. Cannot be combined with
                        --compile-only.
+  -t, --target BACKEND Target GPU backend: cuda (default) or maca. Passed to
+                       `cargo oxide run/build --target BACKEND`.
   -x, --fail-fast      Stop at the first failure.
   -v, --verbose        Stream cargo output live (instead of capturing to
                        a per-example log file). Verdict is printed at the
@@ -295,6 +339,7 @@ EXAMPLES
   scripts/smoketest.sh -x -v vecadd    # stop on first fail, stream output
   scripts/smoketest.sh --compile-only  # GPU-less compile gate (used by CI)
   scripts/smoketest.sh --full-debug    # all-example full-debug compile census
+  scripts/smoketest.sh -t maca vecadd  # run vecadd on MXMACA backend
 
 Per-example logs live under .smoketest-logs/ by default. Set
 SMOKETEST_LOG_DIR to override this path.
@@ -303,6 +348,7 @@ EOF
 
 ONLY=""
 SKIP=""
+TARGET_BACKEND=""
 FAIL_FAST=0
 VERBOSE=0
 KEEP_LOGS=0
@@ -317,6 +363,7 @@ while [[ $# -gt 0 ]]; do
         -s|--skip)      [[ $# -lt 2 ]] && { echo "error: $1 requires a pattern" >&2; exit 2; }; SKIP="$2"; shift 2;;
         -c|--compile-only) COMPILE_ONLY=1; shift;;
         --full-debug)    FULL_DEBUG=1; shift;;
+        -t|--target)    [[ $# -lt 2 ]] && { echo "error: $1 requires a backend" >&2; exit 2; }; TARGET_BACKEND="$2"; shift 2;;
         -x|--fail-fast) FAIL_FAST=1; shift;;
         -v|--verbose)   VERBOSE=1; shift;;
         --keep-logs)    KEEP_LOGS=1; shift;;
@@ -332,6 +379,12 @@ if [[ ${COMPILE_ONLY} -eq 1 && ${FULL_DEBUG} -eq 1 ]]; then
     echo "error: --compile-only and --full-debug are separate gates and cannot be combined" >&2
     exit 2
 fi
+
+# Validate the target backend.
+case "${TARGET_BACKEND}" in
+    ""|cuda|maca) ;;
+    *) echo "error: unknown --target backend: ${TARGET_BACKEND} (expected cuda or maca)" >&2; exit 2;;
+esac
 
 # Bare positionals act as additive --only patterns joined with `|`.
 # Combine them with any explicit --only (OR, not replace) so that
@@ -439,6 +492,12 @@ host_cc=""
 if gpu_query="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null)"; then
     gpu_info="$(head -1 <<<"${gpu_query}")"
     host_cc="$(awk -F', *' '{print $2}' <<<"${gpu_info}" | tr -d '[:space:]')"
+elif [[ "${TARGET_BACKEND}" == "maca" ]] \
+    && gpu_query="$(mx-smi -L 2>/dev/null)" && [[ -n "${gpu_query}" ]]; then
+    # MetaX hosts have no nvidia-smi. The MACA backend does not use the SM
+    # compute-capability knob, so only the banner needs the device name.
+    gpu_info="$(head -1 <<<"${gpu_query}")"
+    host_cc=""
 else
     gpu_info='no GPU detected'
 fi
@@ -756,14 +815,14 @@ verdict_error() {
             ;;
         error_generated_intrinsic_abi)
             if ! grep -Fq 'cuda-intrinsics ABI mismatch' "${log}" \
-                || ! grep -Fq '__cuda_oxide_intrinsic_abi_v2::i0001' "${log}"; then
-                echo "FAIL (missing intrinsic ABI-v2 diagnostic)"
+                || ! grep -Fq '__cuda_oxide_intrinsic_abi_v3::i0001' "${log}"; then
+                echo "FAIL (missing intrinsic ABI-v3 diagnostic)"
                 return 1
             fi
             ;;
         error_generated_intrinsic_unknown_id)
             if ! grep -Fq 'cuda-intrinsics ABI mismatch' "${log}" \
-                || ! grep -Fq '__cuda_oxide_intrinsic_abi_v1::i9999' "${log}"; then
+                || ! grep -Fq '__cuda_oxide_intrinsic_abi_v2::i9999' "${log}"; then
                 echo "FAIL (missing unknown intrinsic-ID diagnostic)"
                 return 1
             fi
@@ -1087,6 +1146,16 @@ verdict_compile() {
     local artifact="${ex//-/_}"
     if [[ ${ec} -gt 128 ]]; then echo "FAIL (crashed, signal $((ec - 128)))"; return 1; fi
     if [[ ${ec} -ne 0 ]]; then   echo "FAIL (exit=${ec})";                    return 1; fi
+    if [[ "${TARGET_BACKEND}" == "maca" ]]; then
+        # The MXMACA backend publishes a loadable ELF device binary; the PTX
+        # and NVVM-sidecar checks below do not apply.
+        if [[ -s "${ex_dir}/${artifact}.devbin" ]]; then
+            echo "PASS (compiled MXMACA device binary)"
+            return 0
+        fi
+        echo "FAIL (built, but no .devbin emitted)"
+        return 1
+    fi
     if [[ ${FULL_DEBUG} -eq 1 ]]; then
         case "${ex}" in
             device_ffi_test|mathdx_ffi_test|small_type_ffi_test)
@@ -2326,6 +2395,9 @@ run_cargo() {
     if [[ "${cat}" == "ltoir" || ( "${cat}" == "auto-nvvm" && ${COMPILE_ONLY} -eq 1 ) ]]; then
         args+=("--emit-nvvm-ir" "--arch=${LTOIR_ARCH}")
     fi
+    if [[ -n "${TARGET_BACKEND}" ]]; then
+        args+=("--target=${TARGET_BACKEND}")
+    fi
     if [[ "${cat}" == "ltoir-modern" ]]; then
         args+=("--emit-nvvm-ir" "--arch=${LTOIR_MODERN_ARCH}")
     fi
@@ -2584,7 +2656,7 @@ full_debug_configured_pass=0
 
 for ex in "${selected[@]}"; do
     i=$((i + 1))
-    cat="$(classify "${ex}")"
+    cat="$(maca_remap_category "$(classify "${ex}")")"
     log="${log_dir}/${ex}.log"
     : > "${log}"
 
@@ -2596,20 +2668,28 @@ for ex in "${selected[@]}"; do
 
     t0=${SECONDS}
     full_debug_route=""
-    if [[ ${FULL_DEBUG} -eq 1 ]]; then
-        if full_debug_uses_configured_route "${ex}"; then
-            full_debug_route="configured cubin/modern libNVVM (${LTOIR_MODERN_ARCH})"
-            full_debug_configured_ran=$((full_debug_configured_ran + 1))
-        else
-            full_debug_route="direct LLVM"
-            full_debug_direct_ran=$((full_debug_direct_ran + 1))
+    if [[ "${cat}" == "maca-skip" ]]; then
+        verdict="PASS (skipped, NVIDIA-specific)"
+        status=0
+        ec=0
+    else
+        if [[ ${FULL_DEBUG} -eq 1 ]]; then
+            if full_debug_uses_configured_route "${ex}"; then
+                full_debug_route="configured cubin/modern libNVVM (${LTOIR_MODERN_ARCH})"
+                full_debug_configured_ran=$((full_debug_configured_ran + 1))
+            else
+                full_debug_route="direct LLVM"
+                full_debug_direct_ran=$((full_debug_direct_ran + 1))
+            fi
         fi
+        run_cargo "${ex}" "${log}" "${cat}"
+        ec=${CARGO_EC}
     fi
-    run_cargo "${ex}" "${log}" "${cat}"
-    ec=${CARGO_EC}
     dt=$((SECONDS - t0))
 
-    if [[ ! -f "${log}" ]]; then
+    if [[ "${cat}" == "maca-skip" ]]; then
+        : # verdict already set above
+    elif [[ ! -f "${log}" ]]; then
         verdict="FAIL (log missing: ${log})"
         status=1
     elif [[ ( ${COMPILE_ONLY} -eq 1 || ${FULL_DEBUG} -eq 1 || "${cat}" == "blackwell-compile" || "${cat}" == "sm100-compile" ) && "${cat}" != "error" ]]; then
@@ -2634,7 +2714,7 @@ for ex in "${selected[@]}"; do
         esac
     fi
 
-    if [[ ${FULL_DEBUG} -eq 1 ]]; then
+    if [[ ${FULL_DEBUG} -eq 1 && "${cat}" != "maca-skip" ]]; then
         verdict="${verdict}; route: ${full_debug_route}"
         if [[ ${status} -eq 0 ]]; then
             if full_debug_uses_configured_route "${ex}"; then

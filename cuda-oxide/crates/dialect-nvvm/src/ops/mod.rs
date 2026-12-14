@@ -25,6 +25,7 @@ mod cluster;
 mod debug;
 mod generated;
 mod grid;
+mod maca_mma;
 mod memory;
 mod wgmma;
 
@@ -37,6 +38,7 @@ pub use cluster::*;
 pub use debug::*;
 pub use generated::*;
 pub use grid::*;
+pub use maca_mma::*;
 pub use memory::*;
 pub use wgmma::*;
 
@@ -50,6 +52,7 @@ pub fn register(ctx: &mut Context) {
     cluster::register(ctx);
     generated::register(ctx);
     grid::register(ctx);
+    maca_mma::register(ctx);
     wgmma::register(ctx);
     debug::register(ctx);
 }

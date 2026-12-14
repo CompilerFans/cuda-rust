@@ -168,7 +168,7 @@ impl Fixture {
         );
         load.deref_mut(&self.ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0013".into()),
+            StringAttr::new("v2:i0013".into()),
         );
         load.insert_at_back(self.block, &self.ctx);
         load
@@ -184,7 +184,7 @@ impl Fixture {
         operands.push(self.arg(17));
         operands.push(self.constant(16, 0));
         operands.push(self.constant(16, 0));
-        let op = self.append::<RegisterMmaOp>("v1:i1039", operands, vec![self.types[6]; 4]);
+        let op = self.append::<RegisterMmaOp>("v2:i1039", operands, vec![self.types[6]; 4]);
         let mma = RegisterMmaOp::new(op);
         mma.set_attr_nvvm_register_mma_shape(&self.ctx, RegisterMmaShapeAttr::M16n8k64);
         mma.set_attr_nvvm_register_mma_operation(&self.ctx, RegisterMmaOperationAttr::Multiply);
@@ -205,11 +205,11 @@ fn sm120_mxf4_preserves_a_b_c_scale_order_and_extracts_all_results() {
     let mut f = Fixture::new();
     let mma = f.mma();
     let results = mma.deref(&f.ctx).results().collect::<Vec<_>>();
-    let top = f.append::<CvtF16x2F32Op>("v1:i0081", results[..2].to_vec(), vec![f.types[4]]);
-    let bottom = f.append::<CvtF16x2F32Op>("v1:i0081", results[2..].to_vec(), vec![f.types[4]]);
+    let top = f.append::<CvtF16x2F32Op>("v2:i0081", results[..2].to_vec(), vec![f.types[4]]);
+    let bottom = f.append::<CvtF16x2F32Op>("v2:i0081", results[2..].to_vec(), vec![f.types[4]]);
     let top = top.deref(&f.ctx).get_result(0);
     let bottom = bottom.deref(&f.ctx).get_result(0);
-    f.append::<StmatrixM8n8X2Op>("v1:i0301", vec![f.arg(1), top, bottom], vec![]);
+    f.append::<StmatrixM8n8X2Op>("v2:i0301", vec![f.arg(1), top, bottom], vec![]);
     f.finish();
     let text = f.translate().unwrap();
     assert!(text.contains("\"nvvm.mma.block_scale\"(%v10, %v11, %v12, %v13, %v14, %v15, %v6, %v7, %v8, %v9, %v16, %v18, %v19, %v17, %v20, %v21)"), "{text}");
@@ -242,12 +242,12 @@ fn sm120_mxf4_rejects_other_variants_and_forged_identity() {
     mma.set_attr_nvvm_register_mma_kind(&f.ctx, RegisterMmaKindAttr::Mxf4);
     op.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0858".into()),
+        StringAttr::new("v2:i0858".into()),
     );
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i1039")
+            .contains("expected intrinsic marker v2:i1039")
     );
 }
 
@@ -298,7 +298,7 @@ fn sm121_accepts_sm120_mxf4() {
 fn fp16_mma_preserves_packed_a_b_and_f32_accumulator_order() {
     let mut f = Fixture::new();
     let operands = (6..16).map(|i| f.arg(i)).collect();
-    let op = f.append::<RegisterMmaOp>("v1:i0106", operands, vec![f.types[6]; 4]);
+    let op = f.append::<RegisterMmaOp>("v2:i0106", operands, vec![f.types[6]; 4]);
     let mma = RegisterMmaOp::new(op);
     mma.set_attr_nvvm_register_mma_shape(&f.ctx, RegisterMmaShapeAttr::M16n8k16);
     mma.set_attr_nvvm_register_mma_operation(&f.ctx, RegisterMmaOperationAttr::Multiply);
@@ -363,12 +363,12 @@ fn fp16_mma_preserves_packed_a_b_and_f32_accumulator_order() {
 
     op.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i1039".into()),
+        StringAttr::new("v2:i1039".into()),
     );
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0106")
+            .contains("expected intrinsic marker v2:i0106")
     );
 }
 
@@ -376,7 +376,7 @@ fn fp16_mma_preserves_packed_a_b_and_f32_accumulator_order() {
 fn bf16_mma_fixture() -> (Fixture, RegisterMmaOp) {
     let mut f = Fixture::new();
     let operands = (6..16).map(|i| f.arg(i)).collect();
-    let op = f.append::<RegisterMmaOp>("v1:i0105", operands, vec![f.types[6]; 4]);
+    let op = f.append::<RegisterMmaOp>("v2:i0105", operands, vec![f.types[6]; 4]);
     let mma = RegisterMmaOp::new(op);
     mma.set_attr_nvvm_register_mma_shape(&f.ctx, RegisterMmaShapeAttr::M16n8k16);
     mma.set_attr_nvvm_register_mma_operation(&f.ctx, RegisterMmaOperationAttr::Multiply);
@@ -451,11 +451,11 @@ fn bf16_mma_rejects_fp16_intrinsic_identity() {
     let (f, mma) = bf16_mma_fixture();
     mma.get_operation().deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0106".into()),
+        StringAttr::new("v2:i0106".into()),
     );
     let error = f.translate().unwrap_err();
     assert!(
-        error.contains("expected intrinsic marker v1:i0105"),
+        error.contains("expected intrinsic marker v2:i0105"),
         "{error}"
     );
 }
@@ -481,21 +481,21 @@ fn matrix_loads_preserve_transposition_and_register_count() {
         (
             LdmatrixMultiplicityAttr::X2,
             LdmatrixLayoutAttr::Normal,
-            "v1:i0027",
+            "v2:i0027",
             "row",
             2,
         ),
         (
             LdmatrixMultiplicityAttr::X2,
             LdmatrixLayoutAttr::Transposed,
-            "v1:i0028",
+            "v2:i0028",
             "col",
             2,
         ),
         (
             LdmatrixMultiplicityAttr::X4,
             LdmatrixLayoutAttr::Transposed,
-            "v1:i0029",
+            "v2:i0029",
             "col",
             4,
         ),
@@ -526,7 +526,7 @@ fn matrix_loads_preserve_transposition_and_register_count() {
         assert_eq!(text.matches("\"llvm.extractvalue\"").count(), count);
         load.deref_mut(&f.ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0013".into()),
+            StringAttr::new("v2:i0013".into()),
         );
         assert!(
             f.translate()
@@ -541,10 +541,10 @@ fn matrix_loads_preserve_transposition_and_register_count() {
 fn sm120_load_pack_and_store_preserve_register_and_lane_order() {
     let mut f = Fixture::new();
     let load = f.load();
-    let pack = f.append::<CvtF16x2F32Op>("v1:i0081", vec![f.arg(6), f.arg(7)], vec![f.types[4]]);
+    let pack = f.append::<CvtF16x2F32Op>("v2:i0081", vec![f.arg(6), f.arg(7)], vec![f.types[4]]);
     let registers = load.deref(&f.ctx).results().collect::<Vec<_>>();
     let packed = pack.deref(&f.ctx).get_result(0);
-    f.append::<StmatrixM8n8X2Op>("v1:i0301", vec![f.arg(1), packed, registers[3]], vec![]);
+    f.append::<StmatrixM8n8X2Op>("v2:i0301", vec![f.arg(1), packed, registers[3]], vec![]);
     f.finish();
     let text = f.translate().unwrap();
     assert!(text.contains("\"nvvm.ldmatrix\""), "{text}");
@@ -574,7 +574,7 @@ fn sm120_rejects_other_matrix_load_selectors_and_forged_identity() {
     );
     load.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0013".into()),
+        StringAttr::new("v2:i0013".into()),
     );
     load.insert_at_back(f.block, &f.ctx);
     f.finish();
@@ -586,12 +586,12 @@ fn sm120_rejects_other_matrix_load_selectors_and_forged_identity() {
     LdmatrixOp::new(load).set_attr_nvvm_ldmatrix_element(&f.ctx, LdmatrixElementAttr::B16);
     load.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0001".into()),
+        StringAttr::new("v2:i0001".into()),
     );
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0013")
+            .contains("expected intrinsic marker v2:i0013")
     );
 }
 
@@ -602,7 +602,7 @@ fn sm120_tma_uses_local_shared_barrier_and_no_multicast() {
     let mask = f.constant(16, 0);
     let hint = f.constant(64, 0);
     f.append::<CpAsyncBulkTensorG2sTile2dOp>(
-        "v1:i0329",
+        "v2:i0329",
         vec![f.arg(1), f.arg(2), f.arg(3), f.arg(4), f.arg(5), mask, hint],
         vec![],
     );
@@ -628,7 +628,7 @@ fn sm120_tma_rejects_nonzero_multicast_mask_or_cache_hint() {
         let mask = f.constant(16, mask);
         let hint = f.constant(64, hint);
         f.append::<CpAsyncBulkTensorG2sTile2dOp>(
-            "v1:i0329",
+            "v2:i0329",
             vec![f.arg(1), f.arg(2), f.arg(3), f.arg(4), f.arg(5), mask, hint],
             vec![],
         );
@@ -648,7 +648,7 @@ fn multicast_tma_keeps_its_cta_mask() {
     let mask = f.constant(16, 3);
     let hint = f.constant(64, 0);
     f.append::<CpAsyncBulkTensorG2sTile2dMulticastOp>(
-        "v1:i0330",
+        "v2:i0330",
         vec![f.arg(1), f.arg(2), f.arg(3), f.arg(4), f.arg(5), mask, hint],
         vec![],
     );
@@ -673,7 +673,7 @@ fn multicast_tma_rejects_cache_hint_and_foreign_identity() {
     let mask = f.constant(16, 3);
     let hint = f.constant(64, 1);
     f.append::<CpAsyncBulkTensorG2sTile2dMulticastOp>(
-        "v1:i0330",
+        "v2:i0330",
         vec![f.arg(1), f.arg(2), f.arg(3), f.arg(4), f.arg(5), mask, hint],
         vec![],
     );
@@ -684,7 +684,7 @@ fn multicast_tma_rejects_cache_hint_and_foreign_identity() {
     let mask = f.constant(16, 3);
     let hint = f.constant(64, 0);
     f.append::<CpAsyncBulkTensorG2sTile2dMulticastOp>(
-        "v1:i0329",
+        "v2:i0329",
         vec![f.arg(1), f.arg(2), f.arg(3), f.arg(4), f.arg(5), mask, hint],
         vec![],
     );
@@ -692,7 +692,7 @@ fn multicast_tma_rejects_cache_hint_and_foreign_identity() {
     assert!(
         f.translate_diag()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0330")
+            .contains("expected intrinsic marker v2:i0330")
     );
 }
 
@@ -700,7 +700,7 @@ fn multicast_tma_rejects_cache_hint_and_foreign_identity() {
 #[test]
 fn sm120_rejects_tcgen05_before_translation() {
     let mut f = Fixture::new();
-    f.append::<Tcgen05LoadWaitOp>("v1:i0357", vec![], vec![]);
+    f.append::<Tcgen05LoadWaitOp>("v2:i0357", vec![], vec![]);
     f.finish();
     for arch in ["sm_120a", "sm_121a"] {
         let error = CutlassFullCuteMlir22::new(arch)
@@ -727,7 +727,7 @@ fn sm120_tma_requires_pointer_barrier_carrier() {
     let mask = f.constant(16, 0);
     let hint = f.constant(64, 0);
     f.append::<CpAsyncBulkTensorG2sTile2dOp>(
-        "v1:i0329",
+        "v2:i0329",
         vec![f.arg(1), f.arg(4), f.arg(3), f.arg(4), f.arg(5), mask, hint],
         vec![],
     );

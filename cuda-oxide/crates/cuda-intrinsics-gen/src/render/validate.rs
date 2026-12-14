@@ -173,7 +173,7 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
             "redux" => ensure!(
                 record.rust.module == "warp"
                     && matches!(record.rust.arguments.as_slice(), [mask, value]
-                        if mask == "u32" && value == &record.rust.result)
+                        if mask == "u64" && value == &record.rust.result)
                     && matches!(record.rust.result.as_str(), "u32" | "i32" | "f32")
                     && !record.rust.safe
                     && matches!(record.dialect.results.as_slice(), [result]
@@ -182,7 +182,7 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                         if record.llvm.as_ref().is_some_and(|llvm| {
                             llvm.arguments == [result.as_str(), "i32"]
                                 && llvm.results == [result.as_str()]
-                        }) && record.dialect.operands == ["i32", result.as_str()])
+                        }) && record.dialect.operands == ["i64", result.as_str()])
                     && record.lowering == "generated_redux"
                     && record.redux.is_some(),
                 "{} is outside the closed generated redux recipe",
@@ -1209,8 +1209,8 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
             }
             "vote" => ensure!(
                 record.rust.module == "warp"
-                    && record.rust.arguments == ["u32", "bool"]
-                    && matches!(record.rust.result.as_str(), "bool" | "u32")
+                    && record.rust.arguments == ["u64", "bool"]
+                    && matches!(record.rust.result.as_str(), "bool" | "u64")
                     && !record.rust.safe
                     && record.rust.must_use
                     && record.llvm.as_ref().is_some_and(|llvm| {
@@ -1218,9 +1218,9 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                             && matches!(llvm.results.as_slice(), [result]
                                 if result == "i1" || result == "i32")
                     })
-                    && record.dialect.operands == ["i32", "i1"]
+                    && record.dialect.operands == ["i64", "i1"]
                     && matches!(record.dialect.results.as_slice(), [result]
-                        if result == "i1" || result == "i32")
+                        if result == "i1" || result == "i64")
                     && record.lowering == "generated_vote"
                     && record.vote.is_some(),
                 "{} is outside the closed generated vote.sync recipe",
@@ -1230,14 +1230,14 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                 record.id == "active_mask"
                     && record.rust.module == "warp"
                     && record.rust.arguments.is_empty()
-                    && record.rust.result == "u32"
+                    && record.rust.result == "u64"
                     && record.rust.safe
                     && record.rust.must_use
                     && record.llvm.as_ref().is_some_and(|llvm| {
                         llvm.arguments.is_empty() && llvm.results == ["i32"]
                     })
                     && record.dialect.operands.is_empty()
-                    && record.dialect.results == ["i32"]
+                    && record.dialect.results == ["i64"]
                     && record.lowering == "generated_active_mask"
                     && record.active_mask.is_some(),
                 "{} is outside the closed generated active-mask recipe",
@@ -1246,8 +1246,8 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
             "warp_match" => ensure!(
                 record.rust.module == "warp"
                     && matches!(record.rust.arguments.as_slice(), [mask, value]
-                        if mask == "u32" && matches!(value.as_str(), "u32" | "u64"))
-                    && record.rust.result == "u32"
+                        if mask == "u64" && matches!(value.as_str(), "u32" | "u64"))
+                    && record.rust.result == "u64"
                     && !record.rust.safe
                     && record.rust.must_use
                     && record.llvm.as_ref().is_some_and(|llvm| {
@@ -1258,8 +1258,8 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                                     if mask == "i32" && predicate == "i1"))
                     })
                     && matches!(record.dialect.operands.as_slice(), [mask, value]
-                        if mask == "i32" && matches!(value.as_str(), "i32" | "i64"))
-                    && record.dialect.results == ["i32"]
+                        if mask == "i64" && matches!(value.as_str(), "i32" | "i64"))
+                    && record.dialect.results == ["i64"]
                     && record.lowering == "generated_warp_match"
                     && record.warp_match.is_some(),
                 "{} is outside the closed generated match.sync recipe",
@@ -1269,7 +1269,10 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                 record.id == "elect_sync"
                     && record.rust.module == "warp"
                     && record.rust.name == "elect_sync"
-                    && record.rust.arguments == ["u32"]
+                    // MetaX's fork widens the member mask to the 64-bit wave
+                    // mask; the LLVM-level operand stays i32 and is truncated
+                    // by the CUDA lowering.
+                    && record.rust.arguments == ["u64"]
                     && record.rust.result == "(u32, bool)"
                     && !record.rust.safe
                     && record.rust.must_use
@@ -1280,7 +1283,7 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                     })
                     && record.dialect.op_type == "ElectSyncOp"
                     && record.dialect.op_name == "nvvm.elect_sync"
-                    && record.dialect.operands == ["i32"]
+                    && record.dialect.operands == ["i64"]
                     && record.dialect.results == ["i32", "i1"]
                     && record.lowering == "generated_elect",
                 "{} is outside the closed generated elect.sync recipe",
@@ -1290,7 +1293,7 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                 record.id == "sync_mask"
                     && record.rust.module == "warp"
                     && record.rust.name == "sync_mask"
-                    && record.rust.arguments == ["u32"]
+                    && record.rust.arguments == ["u64"]
                     && record.rust.result == "()"
                     && !record.rust.safe
                     && !record.rust.must_use
@@ -1301,7 +1304,7 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
                     })
                     && record.dialect.op_type == "BarWarpSyncOp"
                     && record.dialect.op_name == "nvvm.bar_warp_sync"
-                    && record.dialect.operands == ["i32"]
+                    && record.dialect.operands == ["i64"]
                     && record.dialect.results.is_empty()
                     && record.lowering == "generated_warp_barrier"
                     && record.warp_barrier.as_ref().is_some_and(|barrier| {
@@ -1313,14 +1316,14 @@ pub(super) fn validate_renderable(catalog: &CatalogFile) -> Result<()> {
             "warp_shuffle" => ensure!(
                 record.rust.module == "warp"
                     && matches!(record.rust.arguments.as_slice(), [mask, value, lane]
-                        if mask == "u32"
+                        if mask == "u64"
                             && lane == "u32"
                             && matches!(value.as_str(), "u32" | "f32" | "u64")
                             && value == &record.rust.result)
                     && !record.rust.safe
                     && record.rust.must_use
                     && matches!(record.dialect.operands.as_slice(), [mask, value, lane]
-                        if mask == "i32"
+                        if mask == "i64"
                             && lane == "i32"
                             && matches!(value.as_str(), "i32" | "f32" | "i64"))
                     && matches!(record.dialect.results.as_slice(), [result]

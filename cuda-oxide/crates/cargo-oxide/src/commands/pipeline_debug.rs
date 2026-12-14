@@ -211,6 +211,7 @@ pub fn codegen_debug(
     }
 
     apply_config_env(&mut cmd, ctx);
+    let target_backend = configured_target_backend_or_exit(ctx, None);
     let fingerprint = standard_codegen_fingerprint(
         ctx,
         false,
@@ -220,6 +221,7 @@ pub fn codegen_debug(
         false,
         target_arch,
         detected_device_arch.as_deref(),
+        &target_backend,
         &materialization,
     );
     apply_codegen_configuration_or_exit(

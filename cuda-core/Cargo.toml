@@ -24,7 +24,7 @@ bytemuck = { version = "1", features = ["min_const_generics"] }
 # The `bytemuck` feature makes `f16` and `bf16` `Pod`, so a buffer or tensor
 # can be reinterpreted as either of them.
 half = { version = "2", features = ["bytemuck"] }
-oxide-artifacts = { version = "0.2.1", features = ["object-read"] }
+oxide-artifacts = { version = "0.2.1", path = "../cuda-oxide/crates/oxide-artifacts", features = ["object-read"] }
 
 [dev-dependencies]
 trybuild = "1"

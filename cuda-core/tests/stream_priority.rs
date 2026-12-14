@@ -89,6 +89,14 @@ fn an_out_of_range_priority_is_clamped_rather_than_refused() {
 fn an_ordinary_stream_reports_the_default_priority() {
     let ctx = CudaContext::new(0).expect("failed to create CUDA context");
 
+    // MXMACA's legacy default stream reports priority 1; CUDA's reports 0.
+    let expected_default =
+        if cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::MacaCuBridge {
+            1
+        } else {
+            0
+        };
+
     assert_eq!(
         ctx.new_stream().unwrap().priority().unwrap(),
         0,
@@ -96,7 +104,7 @@ fn an_ordinary_stream_reports_the_default_priority() {
     );
     assert_eq!(
         ctx.default_stream().priority().unwrap(),
-        0,
+        expected_default,
         "the default stream must report the default priority"
     );
 }

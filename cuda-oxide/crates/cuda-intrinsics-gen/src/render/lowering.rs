@@ -242,17 +242,34 @@ fn sreg_impls(catalog: &CatalogFile) -> String {
             record.dialect.op_type
         )
         .unwrap();
-        output.push_str(
-            "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n",
-        );
+        let uses_operands = record.special_register.is_none();
+        output.push_str(if uses_operands {
+            "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        operands_info: &OperandsInfo,\n    ) -> Result<()> {\n"
+        } else {
+            "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n"
+        });
         if record.special_register.is_none() {
-            writeln!(
-                output,
-                "        convert_zero_operand_scalar_direct(ctx, rewriter, self.get_operation(), {}, {:?})",
-                record.scalar_width().unwrap(),
-                record.llvm_identifier()
-            )
-            .unwrap();
+            if record.id.starts_with("lanemask_") {
+                // PTX returns b32 for the lane masks; the fork's raw API is
+                // u64, so this helper zero-extends on CUDA and synthesizes the
+                // mask on MXMACA.
+                writeln!(
+                    output,
+                    "        crate::convert::intrinsics::basic::convert_lanemask(\n            ctx,\n            rewriter,\n            self.get_operation(),\n            operands_info,\n            {:?},\n        )",
+                    record.llvm_identifier()
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "        if context::lowering_options(ctx).backend == crate::BackendTarget::Maca {{\n            return crate::convert::intrinsics::basic::convert_maca_sreg(\n                ctx,\n                rewriter,\n                self.get_operation(),\n                {},\n                {:?},\n                operands_info,\n            );\n        }}\n        let _ = operands_info;\n        convert_zero_operand_scalar_direct(ctx, rewriter, self.get_operation(), {}, {:?})",
+                    record.scalar_width().unwrap(),
+                    record.llvm_identifier(),
+                    record.scalar_width().unwrap(),
+                    record.llvm_identifier()
+                )
+                .unwrap();
+            }
         } else {
             output.push_str("        match context::lowering_options(ctx).intrinsic_backend {\n");
             for (backend, backend_variant) in [
@@ -395,7 +412,7 @@ fn register_mma_impls(catalog: &CatalogFile) -> String {
     let mut output = String::new();
     if register_mmas(catalog).next().is_some() {
         output.push_str(
-            "#[op_interface_impl]\nimpl MirToLlvmConversion for RegisterMmaOp {\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        let operation = self.operation_or_multiply(ctx);\n        let kind = self.kind_or_inferred(ctx);\n        let recipe = match (\n            self.get_attr_nvvm_register_mma_shape(ctx).as_deref(),\n            operation,\n            kind,\n            self.get_attr_nvvm_register_mma_accumulator(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_a_element(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_b_element(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_a_layout(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_b_layout(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_overflow(ctx).as_deref(),\n        ) {\n",
+            "#[op_interface_impl]\nimpl MirToLlvmConversion for RegisterMmaOp {\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        crate::convert::intrinsics::wmma::reject_cuda_warp_matrix_on_maca(ctx, \"register_mma\")?;\n        let operation = self.operation_or_multiply(ctx);\n        let kind = self.kind_or_inferred(ctx);\n        let recipe = match (\n            self.get_attr_nvvm_register_mma_shape(ctx).as_deref(),\n            operation,\n            kind,\n            self.get_attr_nvvm_register_mma_accumulator(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_a_element(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_b_element(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_a_layout(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_b_layout(ctx).as_deref(),\n            self.get_attr_nvvm_register_mma_overflow(ctx).as_deref(),\n        ) {\n",
         );
         for record in register_mmas(catalog) {
             let (
@@ -432,7 +449,7 @@ fn register_mma_impls(catalog: &CatalogFile) -> String {
             let expected_operands = c_count + a_count + b_count;
             writeln!(
                 output,
-                "#[op_interface_impl]\nimpl MirToLlvmConversion for {op_type} {{\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {{\n        convert_generated_register_mma(\n            ctx, rewriter, self.get_operation(), {}, {result_count}, {expected_operands}, {:?}, {:?},\n        )\n    }}\n}}\n",
+                "#[op_interface_impl]\nimpl MirToLlvmConversion for {op_type} {{\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {{\n        crate::convert::intrinsics::wmma::reject_cuda_warp_matrix_on_maca(ctx, {op_type:?})?;\n        convert_generated_register_mma(\n            ctx, rewriter, self.get_operation(), {}, {result_count}, {expected_operands}, {:?}, {:?},\n        )\n    }}\n}}\n",
                 register_mma_result_variant(record),
                 register_mma_template(record),
                 register_mma_constraints(record),
@@ -447,7 +464,7 @@ fn sparse_mma_impls(catalog: &CatalogFile) -> String {
     let mut output = String::new();
     if sparse_mmas(catalog).next().is_some() {
         output.push_str(
-            "#[op_interface_impl]\nimpl MirToLlvmConversion for SparseMmaOp {\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        let recipe = match (\n            self.get_attr_nvvm_sparse_mma_shape(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_accumulator(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_a_element(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_b_element(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_a_layout(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_b_layout(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_overflow(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_metadata(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_selector(ctx).as_deref(),\n        ) {\n",
+            "#[op_interface_impl]\nimpl MirToLlvmConversion for SparseMmaOp {\n    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        crate::convert::intrinsics::wmma::reject_cuda_warp_matrix_on_maca(ctx, \"sparse_mma\")?;\n        let recipe = match (\n            self.get_attr_nvvm_sparse_mma_shape(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_accumulator(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_a_element(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_b_element(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_a_layout(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_b_layout(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_overflow(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_metadata(ctx).as_deref(),\n            self.get_attr_nvvm_sparse_mma_selector(ctx).as_deref(),\n        ) {\n",
         );
         for record in sparse_mmas(catalog) {
             let (
@@ -898,7 +915,7 @@ fn elect_impls(catalog: &CatalogFile) -> String {
         )
         .unwrap();
         output.push_str(
-            "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        match context::lowering_options(ctx).intrinsic_backend {\n",
+            "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        if context::lowering_options(ctx).backend == crate::BackendTarget::Maca {\n            return convert_elect_sync_inline(ctx, rewriter, self.get_operation(), operands_info);\n        }\n        match context::lowering_options(ctx).intrinsic_backend {\n",
         );
         for (backend, variant) in [
             (IntrinsicBackend::LlvmNvptx, "LlvmNvptx"),
@@ -1935,7 +1952,7 @@ fn debug_control_impls(catalog: &CatalogFile) -> String {
         );
         match record.debug_control.as_ref().unwrap().operation {
             DebugControlOperation::Trap => output.push_str(
-                "        inline_asm_sideeffect(ctx, rewriter, op, void_ty.into(), vec![], \"trap;\", \"\");\n",
+                "        if context::lowering_options(ctx).backend == crate::BackendTarget::Maca {\n            let func_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![], false);\n            call_intrinsic(ctx, rewriter, op, \"llvm_trap\", func_ty, vec![])?;\n            rewriter.erase_operation(ctx, op);\n            return Ok(());\n        }\n        inline_asm_sideeffect(ctx, rewriter, op, void_ty.into(), vec![], \"trap;\", \"\");\n",
             ),
             DebugControlOperation::Breakpoint => output.push_str(
                 "        inline_asm_sideeffect(ctx, rewriter, op, void_ty.into(), vec![], \"brkpt;\", \"\");\n",
@@ -1967,7 +1984,7 @@ fn sync_impls(catalog: &CatalogFile) -> String {
         .unwrap();
         if record.id == "sync_threads" {
             output.push_str(
-                "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        let op = self.get_operation();\n        let void_ty = llvm_types::VoidType::get(ctx);\n        match context::lowering_options(ctx).intrinsic_backend {\n            IntrinsicBackend::LlvmNvptx => {\n                let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);\n                let barrier_id = create_i32_const(ctx, rewriter, 0);\n                let function_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![i32_ty.into()], false);\n",
+                "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        let op = self.get_operation();\n        let void_ty = llvm_types::VoidType::get(ctx);\n        if context::lowering_options(ctx).backend == crate::BackendTarget::Maca {\n            return crate::convert::intrinsics::basic::convert_barrier0(\n                ctx,\n                rewriter,\n                op,\n                _operands_info,\n            );\n        }\n        match context::lowering_options(ctx).intrinsic_backend {\n            IntrinsicBackend::LlvmNvptx => {\n                let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);\n                let barrier_id = create_i32_const(ctx, rewriter, 0);\n                let function_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![i32_ty.into()], false);\n",
             );
             writeln!(
                 output,
@@ -1980,9 +1997,17 @@ fn sync_impls(catalog: &CatalogFile) -> String {
             );
         } else {
             debug_assert!(threadfence_ptx_level(record).is_some());
-            output.push_str(
-                "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {\n        let op = self.get_operation();\n        let void_ty = llvm_types::VoidType::get(ctx);\n        let function_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![], false);\n",
-            );
+            let maca_helper = match record.id.as_str() {
+                "threadfence" => "convert_threadfence",
+                "threadfence_block" => "convert_threadfence_block",
+                "threadfence_system" => "convert_threadfence_system",
+                other => panic!("unknown threadfence record {other}"),
+            };
+            writeln!(
+                output,
+                "    fn convert(\n        &self,\n        ctx: &mut Context,\n        rewriter: &mut DialectConversionRewriter,\n        _operands_info: &OperandsInfo,\n    ) -> Result<()> {{\n        if context::lowering_options(ctx).backend == crate::BackendTarget::Maca {{\n            return crate::convert::intrinsics::basic::{maca_helper}(\n                ctx,\n                rewriter,\n                self.get_operation(),\n                _operands_info,\n            );\n        }}\n        let op = self.get_operation();\n        let void_ty = llvm_types::VoidType::get(ctx);\n        let function_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![], false);\n"
+            )
+            .unwrap();
             writeln!(
                 output,
                 "        call_intrinsic(ctx, rewriter, op, {:?}, function_ty, vec![])?;",

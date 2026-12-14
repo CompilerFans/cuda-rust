@@ -169,7 +169,7 @@ mod kernels {
     }
 
     impl<const N: u32> WarpCollective for HalvesOnly<N> {
-        fn ballot(&self, predicate: bool) -> u32 {
+        fn ballot(&self, predicate: bool) -> cuda_device::WaveMask {
             self.0.ballot(predicate)
         }
 
@@ -213,19 +213,19 @@ mod kernels {
             self.0.shfl_up_f32(var, delta)
         }
 
-        fn match_any(&self, value: u32) -> u32 {
+        fn match_any(&self, value: u32) -> cuda_device::WaveMask {
             self.0.match_any(value)
         }
 
-        fn match_any_i64(&self, value: u64) -> u32 {
+        fn match_any_i64(&self, value: u64) -> cuda_device::WaveMask {
             self.0.match_any_i64(value)
         }
 
-        fn match_all(&self, value: u32) -> u32 {
+        fn match_all(&self, value: u32) -> cuda_device::WaveMask {
             self.0.match_all(value)
         }
 
-        fn match_all_i64(&self, value: u64) -> u32 {
+        fn match_all_i64(&self, value: u64) -> cuda_device::WaveMask {
             self.0.match_all_i64(value)
         }
     }
@@ -415,7 +415,7 @@ mod kernels {
             put(&mut out, row, 6, group.shfl_up_u64(v, 5));
 
             // SAFETY: the host sizes `seen` to one entry per launched thread
-            unsafe { *seen.get_unchecked_mut(gid) = group.raw_mask() };
+            unsafe { *seen.get_unchecked_mut(gid) = group.raw_mask() as u32 };
         }
     }
 

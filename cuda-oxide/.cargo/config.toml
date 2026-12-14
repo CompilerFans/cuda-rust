@@ -14,3 +14,11 @@ RUSTC_BOOTSTRAP = "1"
 # or override at build time with `LIBMATHDX_PATH=/your/path cargo build`.
 # See: crates/rustc-codegen-cuda/examples/mathdx_ffi_test/README.md
 LIBMATHDX_PATH = "/path/to/libmathdx/install"
+
+# crates.io is not directly reachable from this build environment; rsproxy is a
+# read-through mirror of the same index and crate files.
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"

@@ -147,14 +147,14 @@ pub fn register_cuda_device_diag_pack(
     Ok(())
 }
 
-/// Translate `cp.async.wait_all` (`v1:i0095`) into its PTX-equivalent commit and zero-group wait.
+/// Translate `cp.async.wait_all` (`v2:i0095`) into its PTX-equivalent commit and zero-group wait.
 ///
 /// PTX defines `cp.async.wait_all` as committing all prior `cp.async` copies and waiting until zero
 /// groups remain in flight (`nvvm.cp.async.commit.group` followed by `nvvm.cp.async.wait.group 0`).
 struct CpAsyncWaitAllTranslation;
 
 impl OperationTranslation for CpAsyncWaitAllTranslation {
-    /// Verify `nvvm.cp_async_wait_all` (`v1:i0095`) with zero operands/results and emit
+    /// Verify `nvvm.cp_async_wait_all` (`v2:i0095`) with zero operands/results and emit
     /// `nvvm.cp.async.commit.group` followed by `nvvm.cp.async.wait.group 0`.
     fn translate(
         &self,
@@ -167,9 +167,9 @@ impl OperationTranslation for CpAsyncWaitAllTranslation {
             .verify(ctx)
             .map_err(|e| e.to_string())?;
         let marker = input.attributes.remove("cuda_oxide_intrinsic_marker");
-        if marker != Some(MlirAttribute::String("v1:i0095".into())) {
+        if marker != Some(MlirAttribute::String("v2:i0095".into())) {
             return Err(format!(
-                "expected intrinsic marker v1:i0095, got {marker:?}"
+                "expected intrinsic marker v2:i0095, got {marker:?}"
             ));
         }
         if !input.operands.is_empty()

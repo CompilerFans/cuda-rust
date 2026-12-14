@@ -290,9 +290,9 @@ mod tests {
     #[test]
     fn index_1d_sreg_ops_carry_their_exact_generated_markers() {
         for (dialect_op, expected) in [
-            ("nvvm.read_ptx_sreg_tid_x", "v1:i0001"),
-            ("nvvm.read_ptx_sreg_ctaid_x", "v1:i0002"),
-            ("nvvm.read_ptx_sreg_ntid_x", "v1:i0003"),
+            ("nvvm.read_ptx_sreg_tid_x", "v2:i0001"),
+            ("nvvm.read_ptx_sreg_ctaid_x", "v2:i0002"),
+            ("nvvm.read_ptx_sreg_ntid_x", "v2:i0003"),
         ] {
             assert_eq!(
                 cuda_oxide_codegen::__private::generated_intrinsic_marker_by_op_name(dialect_op),

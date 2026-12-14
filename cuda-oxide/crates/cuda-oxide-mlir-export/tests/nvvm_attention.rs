@@ -157,7 +157,7 @@ fn rsqrt_preserves_subnormals_and_native_intrinsic_identity() {
     f.math(
         ScalarMathOperationAttr::Rsqrt,
         ScalarMathSubnormalAttr::Preserve,
-        "v1:i0802",
+        "v2:i0802",
     );
     f.finish();
     for arch in ["sm_100a", "sm_120a", "sm_121a"] {
@@ -206,10 +206,10 @@ fn rsqrt_rejects_unsupported_variants_and_forged_identity() {
             },
         );
         let marker = match case {
-            0 | 4 => "v1:i0803",
-            2 => "v1:i0804",
+            0 | 4 => "v2:i0803",
+            2 => "v2:i0804",
             5 => "",
-            _ => "v1:i0802",
+            _ => "v2:i0802",
         };
         f.append(op, marker);
         f.finish();
@@ -221,7 +221,7 @@ fn rsqrt_rejects_unsupported_variants_and_forged_identity() {
             let error = f.translate_with_profile(profile).unwrap_err();
             if case >= 4 {
                 assert!(
-                    error.contains("expected intrinsic marker v1:i0802"),
+                    error.contains("expected intrinsic marker v2:i0802"),
                     "{error}"
                 );
             }
@@ -236,7 +236,7 @@ fn sin_preserves_subnormals_and_native_intrinsic_identity() {
     f.math(
         ScalarMathOperationAttr::Sin,
         ScalarMathSubnormalAttr::Preserve,
-        "v1:i0782",
+        "v2:i0782",
     );
     f.finish();
     for arch in ["sm_100a", "sm_120a", "sm_121a"] {
@@ -285,10 +285,10 @@ fn sin_rejects_unsupported_variants_and_forged_identity() {
             },
         );
         let marker = match case {
-            0 | 4 => "v1:i0783",
-            2 => "v1:i0784",
+            0 | 4 => "v2:i0783",
+            2 => "v2:i0784",
             5 => "",
-            _ => "v1:i0782",
+            _ => "v2:i0782",
         };
         f.append(op, marker);
         f.finish();
@@ -300,7 +300,7 @@ fn sin_rejects_unsupported_variants_and_forged_identity() {
             let error = f.translate_with_profile(profile).unwrap_err();
             if case >= 4 {
                 assert!(
-                    error.contains("expected intrinsic marker v1:i0782"),
+                    error.contains("expected intrinsic marker v2:i0782"),
                     "{error}"
                 );
             }
@@ -319,7 +319,7 @@ fn ftz_exp2_keeps_its_exact_subnormal_mode_in_both_profiles() {
     f.math(
         ScalarMathOperationAttr::Ex2,
         ScalarMathSubnormalAttr::Ftz,
-        "v1:i0820",
+        "v2:i0820",
     );
     f.finish();
     for profile in profiles {
@@ -345,7 +345,7 @@ fn ftz_exp2_rejects_other_canonical_identities_in_both_profiles() {
         &CutlassPrimitivesMlir22::new("sm_120a").unwrap(),
         &CutlassFullCuteMlir22::new("sm_120a").unwrap(),
     ];
-    for marker in ["v1:i0819", "v1:i0788", ""] {
+    for marker in ["v2:i0819", "v2:i0788", ""] {
         let mut f = Fixture::new();
         f.math(
             ScalarMathOperationAttr::Ex2,
@@ -356,7 +356,7 @@ fn ftz_exp2_rejects_other_canonical_identities_in_both_profiles() {
         for profile in profiles {
             let error = f.translate_with_profile(profile).unwrap_err();
             assert!(
-                error.contains("expected intrinsic marker v1:i0820"),
+                error.contains("expected intrinsic marker v2:i0820"),
                 "{error}"
             );
         }
@@ -397,7 +397,7 @@ fn ftz_exp2_rejects_wrong_type_and_selectors() {
                 ScalarMathSubnormalAttr::Ftz
             },
         );
-        f.append(op, "v1:i0820");
+        f.append(op, "v2:i0820");
         f.finish();
         for profile in profiles {
             assert!(f.translate_with_profile(profile).is_err(), "case {case}");
@@ -412,12 +412,12 @@ fn softmax_math_keeps_approximation_and_subnormal_modes() {
     f.math(
         ScalarMathOperationAttr::Ex2,
         ScalarMathSubnormalAttr::Preserve,
-        "v1:i0819",
+        "v2:i0819",
     );
     f.math(
         ScalarMathOperationAttr::Rcp,
         ScalarMathSubnormalAttr::Ftz,
-        "v1:i0788",
+        "v2:i0788",
     );
     f.finish();
     let text = f.translate().unwrap();
@@ -443,13 +443,13 @@ fn unsupported_math_and_forged_identity_are_rejected() {
     let op = f.math(
         ScalarMathOperationAttr::Ex2,
         ScalarMathSubnormalAttr::Preserve,
-        "v1:i0788",
+        "v2:i0788",
     );
     f.finish();
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0819")
+            .contains("expected intrinsic marker v2:i0819")
     );
     ScalarMathOp::new(op).set_attr_nvvm_scalar_math_operation(&f.ctx, ScalarMathOperationAttr::Cos);
     assert!(
@@ -465,7 +465,7 @@ fn butterfly_shuffle_preserves_mask_offset_and_warp_clamp() {
     let mut f = Fixture::new();
     let (mask, value, offset) = (f.arg(0), f.arg(1), f.arg(2));
     let op = ShflSyncBflyF32Op::build(&mut f.ctx, mask, value, offset);
-    f.append(op, "v1:i0055");
+    f.append(op, "v2:i0055");
     f.finish();
     let text = f.translate().unwrap();
     assert!(text.contains("value = 31 : i32"), "{text}");
@@ -474,12 +474,12 @@ fn butterfly_shuffle_preserves_mask_offset_and_warp_clamp() {
     assert!(!text.contains("return_value_and_is_valid"));
     op.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0054".into()),
+        StringAttr::new("v2:i0054".into()),
     );
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0055")
+            .contains("expected intrinsic marker v2:i0055")
     );
 }
 
@@ -488,10 +488,10 @@ fn butterfly_shuffle_preserves_mask_offset_and_warp_clamp() {
 fn cp_async_commit_and_wait_keep_the_group_count() {
     let mut f = Fixture::new();
     let commit = CpAsyncCommitGroupOp::build(&mut f.ctx);
-    f.append(commit, "v1:i0094");
+    f.append(commit, "v2:i0094");
     let count = f.constant(3);
     let wait = CpAsyncWaitGroupOp::build(&mut f.ctx, count);
-    f.append(wait, "v1:i0096");
+    f.append(wait, "v2:i0096");
     f.finish();
     let text = f.translate().unwrap();
     let commit_pos = text
@@ -503,12 +503,12 @@ fn cp_async_commit_and_wait_keep_the_group_count() {
     assert!(commit_pos < wait_pos, "{text}");
     wait.deref_mut(&f.ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0095".into()),
+        StringAttr::new("v2:i0095".into()),
     );
     assert!(
         f.translate()
             .unwrap_err()
-            .contains("expected intrinsic marker v1:i0096")
+            .contains("expected intrinsic marker v2:i0096")
     );
 }
 
@@ -522,7 +522,7 @@ fn cp_async_wait_rejects_runtime_or_out_of_range_counts() {
             None => f.arg(0),
         };
         let wait = CpAsyncWaitGroupOp::build(&mut f.ctx, count);
-        f.append(wait, "v1:i0096");
+        f.append(wait, "v2:i0096");
         f.finish();
         assert!(f.translate().is_err());
     }
@@ -536,34 +536,34 @@ fn numeric_and_async_packs_coexist_on_both_architectures() {
         (
             ScalarMathOperationAttr::Ex2,
             ScalarMathSubnormalAttr::Preserve,
-            "v1:i0819",
+            "v2:i0819",
         ),
         (
             ScalarMathOperationAttr::Ex2,
             ScalarMathSubnormalAttr::Ftz,
-            "v1:i0820",
+            "v2:i0820",
         ),
         (
             ScalarMathOperationAttr::Lg2,
             ScalarMathSubnormalAttr::Preserve,
-            "v1:i0786",
+            "v2:i0786",
         ),
         (
             ScalarMathOperationAttr::Lg2,
             ScalarMathSubnormalAttr::Ftz,
-            "v1:i0787",
+            "v2:i0787",
         ),
     ] {
         f.math(operation, subnormal, marker);
     }
     let (mask, value, offset) = (f.arg(0), f.arg(1), f.arg(2));
     let shuffle = ShflSyncBflyF32Op::build(&mut f.ctx, mask, value, offset);
-    f.append(shuffle, "v1:i0055");
+    f.append(shuffle, "v2:i0055");
     let commit = CpAsyncCommitGroupOp::build(&mut f.ctx);
-    f.append(commit, "v1:i0094");
+    f.append(commit, "v2:i0094");
     let count = f.constant(3);
     let wait = CpAsyncWaitGroupOp::build(&mut f.ctx, count);
-    f.append(wait, "v1:i0096");
+    f.append(wait, "v2:i0096");
     f.finish();
 
     for arch in ["sm_100a", "sm_120a", "sm_121a"] {

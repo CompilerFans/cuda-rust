@@ -107,8 +107,8 @@ fn cutlass_tcgen05_pack_compiles() {
     block.insert_at_back(function_op.deref(&ctx).get_region(0), &ctx);
     let a = block.deref(&ctx).arguments().collect::<Vec<_>>();
     append::<CvtaGenericToSharedOffsetOp>(&mut ctx, block, vec![a[0]], vec![i64], None);
-    append::<Tcgen05AllocCg2Op>(&mut ctx, block, vec![a[0], a[5]], vec![], Some("v1:i0359"));
-    append::<Tcgen05RelinquishAllocPermitCg2Op>(&mut ctx, block, vec![], vec![], Some("v1:i0361"));
+    append::<Tcgen05AllocCg2Op>(&mut ctx, block, vec![a[0], a[5]], vec![], Some("v2:i0359"));
+    append::<Tcgen05RelinquishAllocPermitCg2Op>(&mut ctx, block, vec![], vec![], Some("v2:i0361"));
     for collector in [
         Tcgen05MmaCollectorAAttr::Fill,
         Tcgen05MmaCollectorAAttr::LastUse,
@@ -118,7 +118,7 @@ fn cutlass_tcgen05_pack_compiles() {
             block,
             vec![a[1], a[2], a[3], a[4], a[6]],
             vec![],
-            Some("v1:i0763"),
+            Some("v2:i0763"),
         );
         let mma = Tcgen05MmaOp::new(op);
         mma.set_attr_nvvm_tcgen05_mma_form(&ctx, Tcgen05MmaFormAttr::Shared);
@@ -131,21 +131,21 @@ fn cutlass_tcgen05_pack_compiles() {
         block,
         vec![a[0], a[7]],
         vec![],
-        Some("v1:i0365"),
+        Some("v2:i0365"),
     );
     let load = append::<Tcgen05Ld32x32bX32RawOp>(
         &mut ctx,
         block,
         vec![a[1]],
         vec![i32; 32],
-        Some("v1:i0664"),
+        Some("v2:i0664"),
     );
-    append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v1:i0357"));
+    append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v2:i0357"));
     let last_register = load.deref(&ctx).get_result(31);
     append::<MirStoreOp>(&mut ctx, block, vec![a[8], last_register], vec![], None);
-    append::<Tcgen05FenceBeforeThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v1:i0346"));
-    append::<Tcgen05FenceAfterThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v1:i0347"));
-    append::<Tcgen05DeallocCg2Op>(&mut ctx, block, vec![a[1], a[5]], vec![], Some("v1:i0360"));
+    append::<Tcgen05FenceBeforeThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v2:i0346"));
+    append::<Tcgen05FenceAfterThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v2:i0347"));
+    append::<Tcgen05DeallocCg2Op>(&mut ctx, block, vec![a[1], a[5]], vec![], Some("v2:i0360"));
     append::<MirReturnOp>(&mut ctx, block, vec![], vec![], None);
 
     let profile = CutlassFullCuteMlir22::new("sm_100a").unwrap();
@@ -209,14 +209,14 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[0], a[5]],
                 vec![],
-                Some("v1:i0343"),
+                Some("v2:i0343"),
             );
             append::<dialect_nvvm::ops::Tcgen05RelinquishAllocPermitOp>(
                 &mut ctx,
                 block,
                 vec![],
                 vec![],
-                Some("v1:i0345"),
+                Some("v2:i0345"),
             );
         } else {
             append::<Tcgen05AllocCg2Op>(
@@ -224,14 +224,14 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[0], a[5]],
                 vec![],
-                Some("v1:i0359"),
+                Some("v2:i0359"),
             );
             append::<Tcgen05RelinquishAllocPermitCg2Op>(
                 &mut ctx,
                 block,
                 vec![],
                 vec![],
-                Some("v1:i0361"),
+                Some("v2:i0361"),
             );
         }
         for tensor in [false, true] {
@@ -240,7 +240,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[1], if tensor { a[1] } else { a[2] }, a[3], a[4], a[6]],
                 vec![],
-                Some(if tensor { "v1:i0764" } else { "v1:i0763" }),
+                Some(if tensor { "v2:i0764" } else { "v2:i0763" }),
             );
             let mma = Tcgen05MmaOp::new(op);
             mma.set_attr_nvvm_tcgen05_mma_form(
@@ -268,7 +268,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[0]],
                 vec![],
-                Some("v1:i0348"),
+                Some("v2:i0348"),
             );
         } else {
             append::<dialect_nvvm::ops::Tcgen05CommitCg2Op>(
@@ -276,7 +276,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[0]],
                 vec![],
-                Some("v1:i0363"),
+                Some("v2:i0363"),
             );
         }
         macro_rules! memory_pair {
@@ -288,7 +288,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                     vec![i32; $width],
                     Some($load_marker),
                 );
-                append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v1:i0357"));
+                append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v2:i0357"));
                 let regs = ld.deref(&ctx).results().collect::<Vec<_>>();
                 // Retained scalar uses exercise extraction independently of the
                 // native load/store vector round trip.
@@ -311,120 +311,120 @@ fn cutlass_attention_tmem_pack_compiles() {
             Tcgen05Ld32x32bX1RawOp,
             Tcgen05St32x32bX1RawOp,
             1,
-            "v1:i0654",
-            "v1:i0712"
+            "v2:i0654",
+            "v2:i0712"
         );
         memory_pair!(
             Tcgen05Ld32x32bX1Pack16Op,
             Tcgen05St32x32bX1Unpack16Op,
             1,
-            "v1:i0655",
-            "v1:i0713"
+            "v2:i0655",
+            "v2:i0713"
         );
         memory_pair!(
             Tcgen05Ld32x32bX2RawOp,
             Tcgen05St32x32bX2RawOp,
             2,
-            "v1:i0656",
-            "v1:i0714"
+            "v2:i0656",
+            "v2:i0714"
         );
         memory_pair!(
             Tcgen05Ld32x32bX2Pack16Op,
             Tcgen05St32x32bX2Unpack16Op,
             2,
-            "v1:i0657",
-            "v1:i0715"
+            "v2:i0657",
+            "v2:i0715"
         );
         memory_pair!(
             Tcgen05Ld32x32bX4RawOp,
             Tcgen05St32x32bX4RawOp,
             4,
-            "v1:i0658",
-            "v1:i0716"
+            "v2:i0658",
+            "v2:i0716"
         );
         memory_pair!(
             Tcgen05Ld32x32bX4Pack16Op,
             Tcgen05St32x32bX4Unpack16Op,
             4,
-            "v1:i0659",
-            "v1:i0717"
+            "v2:i0659",
+            "v2:i0717"
         );
         memory_pair!(
             Tcgen05Ld32x32bX8RawOp,
             Tcgen05St32x32bX8RawOp,
             8,
-            "v1:i0660",
-            "v1:i0718"
+            "v2:i0660",
+            "v2:i0718"
         );
         memory_pair!(
             Tcgen05Ld32x32bX8Pack16Op,
             Tcgen05St32x32bX8Unpack16Op,
             8,
-            "v1:i0661",
-            "v1:i0719"
+            "v2:i0661",
+            "v2:i0719"
         );
         memory_pair!(
             Tcgen05Ld32x32bX16RawOp,
             Tcgen05St32x32bX16RawOp,
             16,
-            "v1:i0662",
-            "v1:i0720"
+            "v2:i0662",
+            "v2:i0720"
         );
         memory_pair!(
             Tcgen05Ld32x32bX16Pack16Op,
             Tcgen05St32x32bX16Unpack16Op,
             16,
-            "v1:i0663",
-            "v1:i0721"
+            "v2:i0663",
+            "v2:i0721"
         );
         memory_pair!(
             Tcgen05Ld32x32bX32RawOp,
             Tcgen05St32x32bX32RawOp,
             32,
-            "v1:i0664",
-            "v1:i0722"
+            "v2:i0664",
+            "v2:i0722"
         );
         memory_pair!(
             Tcgen05Ld32x32bX32Pack16Op,
             Tcgen05St32x32bX32Unpack16Op,
             32,
-            "v1:i0665",
-            "v1:i0723"
+            "v2:i0665",
+            "v2:i0723"
         );
         memory_pair!(
             Tcgen05Ld32x32bX64RawOp,
             Tcgen05St32x32bX64RawOp,
             64,
-            "v1:i0666",
-            "v1:i0724"
+            "v2:i0666",
+            "v2:i0724"
         );
         memory_pair!(
             Tcgen05Ld32x32bX64Pack16Op,
             Tcgen05St32x32bX64Unpack16Op,
             64,
-            "v1:i0667",
-            "v1:i0725"
+            "v2:i0667",
+            "v2:i0725"
         );
         memory_pair!(
             Tcgen05Ld32x32bX128RawOp,
             Tcgen05St32x32bX128RawOp,
             128,
-            "v1:i0668",
-            "v1:i0726"
+            "v2:i0668",
+            "v2:i0726"
         );
         memory_pair!(
             Tcgen05Ld32x32bX128Pack16Op,
             Tcgen05St32x32bX128Unpack16Op,
             128,
-            "v1:i0669",
-            "v1:i0727"
+            "v2:i0669",
+            "v2:i0727"
         );
         append::<dialect_nvvm::ops::Tcgen05StoreWaitOp>(
             &mut ctx,
             block,
             vec![],
             vec![],
-            Some("v1:i0358"),
+            Some("v2:i0358"),
         );
         if group == 1 {
             append::<dialect_nvvm::ops::Tcgen05DeallocOp>(
@@ -432,7 +432,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[1], a[5]],
                 vec![],
-                Some("v1:i0344"),
+                Some("v2:i0344"),
             );
         } else {
             append::<Tcgen05DeallocCg2Op>(
@@ -440,7 +440,7 @@ fn cutlass_attention_tmem_pack_compiles() {
                 block,
                 vec![a[1], a[5]],
                 vec![],
-                Some("v1:i0360"),
+                Some("v2:i0360"),
             );
         }
         append::<MirReturnOp>(&mut ctx, block, vec![], vec![], None);
@@ -526,12 +526,12 @@ fn cutlass_cluster_tma_pack_compiles() {
     let multicast = integer_constant(&mut ctx, block, u16, 3, 16);
     let cache_hint = integer_constant(&mut ctx, block, u64, 0, 64);
 
-    append::<PrefetchTensorMapOp>(&mut ctx, block, vec![a[1]], vec![], Some("v1:i0887"));
-    append::<MbarrierInitSharedOp>(&mut ctx, block, vec![a[2], one], vec![], Some("v1:i0097"));
-    append::<FenceMbarrierInitReleaseClusterOp>(&mut ctx, block, vec![], vec![], Some("v1:i0313"));
+    append::<PrefetchTensorMapOp>(&mut ctx, block, vec![a[1]], vec![], Some("v2:i0887"));
+    append::<MbarrierInitSharedOp>(&mut ctx, block, vec![a[2], one], vec![], Some("v2:i0097"));
+    append::<FenceMbarrierInitReleaseClusterOp>(&mut ctx, block, vec![], vec![], Some("v2:i0313"));
     for (mode, marker) in [
-        (ClusterBarrierModeAttr::ArriveRelaxed, "v1:i0279"),
-        (ClusterBarrierModeAttr::Wait, "v1:i0281"),
+        (ClusterBarrierModeAttr::ArriveRelaxed, "v2:i0279"),
+        (ClusterBarrierModeAttr::Wait, "v2:i0281"),
     ] {
         let op = append::<ClusterBarrierOp>(&mut ctx, block, vec![], vec![], Some(marker));
         ClusterBarrierOp::new(op).set_attr_nvvm_cluster_barrier_mode(&ctx, mode);
@@ -541,12 +541,12 @@ fn cutlass_cluster_tma_pack_compiles() {
         block,
         vec![a[2], bytes],
         vec![u64.into()],
-        Some("v1:i0307"),
+        Some("v2:i0307"),
     );
     let mapped = MapaSharedClusterOp::build(&mut ctx, a[2], zero);
     mapped.deref_mut(&ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0320".into()),
+        StringAttr::new("v2:i0320".into()),
     );
     mapped.insert_at_back(block, &ctx);
     let remote_barrier = mapped.deref(&ctx).get_result(0);
@@ -564,14 +564,14 @@ fn cutlass_cluster_tma_pack_compiles() {
             cache_hint,
         ],
         vec![],
-        Some("v1:i0331"),
+        Some("v2:i0331"),
     );
     let waited = append::<MbarrierTryWaitParityClusterOp>(
         &mut ctx,
         block,
         vec![a[2], zero],
         vec![i1],
-        Some("v1:i0311"),
+        Some("v2:i0311"),
     );
     let ready = waited.deref(&ctx).get_result(0);
     append::<MirStoreOp>(&mut ctx, block, vec![a[4], ready], vec![], None);
@@ -580,7 +580,7 @@ fn cutlass_cluster_tma_pack_compiles() {
         block,
         vec![warp_mask],
         vec![u32.into(), i1],
-        Some("v1:i0367"),
+        Some("v2:i0367"),
     );
     let lane = election.deref(&ctx).get_result(0);
     append::<MirStoreOp>(&mut ctx, block, vec![a[3], lane], vec![], None);
@@ -589,18 +589,18 @@ fn cutlass_cluster_tma_pack_compiles() {
         block,
         vec![one, threads],
         vec![],
-        Some("v1:i0883"),
+        Some("v2:i0883"),
     );
-    append::<FenceProxyAsyncSharedCtaOp>(&mut ctx, block, vec![], vec![], Some("v1:i0312"));
+    append::<FenceProxyAsyncSharedCtaOp>(&mut ctx, block, vec![], vec![], Some("v2:i0312"));
     append::<CpAsyncBulkTensorS2gTile2dOp>(
         &mut ctx,
         block,
         vec![a[0], a[1], zero, zero],
         vec![],
-        Some("v1:i0336"),
+        Some("v2:i0336"),
     );
-    append::<CpAsyncBulkCommitGroupOp>(&mut ctx, block, vec![], vec![], Some("v1:i0340"));
-    append::<CpAsyncBulkWaitGroupReadOp>(&mut ctx, block, vec![zero], vec![], Some("v1:i0342"));
+    append::<CpAsyncBulkCommitGroupOp>(&mut ctx, block, vec![], vec![], Some("v2:i0340"));
+    append::<CpAsyncBulkWaitGroupReadOp>(&mut ctx, block, vec![zero], vec![], Some("v2:i0342"));
     let remote_address = append::<MirCastOp>(
         &mut ctx,
         block,
@@ -610,25 +610,25 @@ fn cutlass_cluster_tma_pack_compiles() {
     );
     MirCastOp::new(remote_address).set_attr_cast_kind(&ctx, MirCastKindAttr::PointerExposeAddress);
     let address = remote_address.deref(&ctx).get_result(0);
-    append::<MbarrierArriveClusterOp>(&mut ctx, block, vec![address], vec![], Some("v1:i0308"));
+    append::<MbarrierArriveClusterOp>(&mut ctx, block, vec![address], vec![], Some("v2:i0308"));
     append::<MbarrierArriveClusterRelaxedOp>(
         &mut ctx,
         block,
         vec![address],
         vec![],
-        Some("v1:i1040"),
+        Some("v2:i1040"),
     );
     let relaxed_wait = append::<MbarrierTryWaitParityClusterRelaxedOp>(
         &mut ctx,
         block,
         vec![a[2], zero],
         vec![i1],
-        Some("v1:i1041"),
+        Some("v2:i1041"),
     );
     let ready = relaxed_wait.deref(&ctx).get_result(0);
     let store = append::<MirStoreOp>(&mut ctx, block, vec![a[4], ready], vec![], None);
     MirStoreOp::new(store).set_volatile(&mut ctx, true);
-    append::<FenceAcquireSharedClusterClusterOp>(&mut ctx, block, vec![], vec![], Some("v1:i1042"));
+    append::<FenceAcquireSharedClusterClusterOp>(&mut ctx, block, vec![], vec![], Some("v2:i1042"));
     append::<MirReturnOp>(&mut ctx, block, vec![], vec![], None);
 
     let profile = CutlassFullCuteMlir22::new("sm_100a").unwrap();
@@ -953,15 +953,15 @@ mod cutlass_attention_numeric_pack_compiles_module {
         let a = block.deref(&ctx).arguments().collect::<Vec<_>>();
         // Distinct dynamic packed words retain both FP32 lanes through native arithmetic.
         let add = AddF32x2Op::build(&mut ctx, a[12], a[13]);
-        mark(&mut ctx, add, block, "v1:i0995");
+        mark(&mut ctx, add, block, "v2:i0995");
         let mul = MulF32x2Op::build(&mut ctx, a[12], a[13]);
-        mark(&mut ctx, mul, block, "v1:i0999");
+        mark(&mut ctx, mul, block, "v2:i0999");
         let fma = FmaF32x2Op::build(&mut ctx, a[12], a[13], a[14]);
-        mark(&mut ctx, fma, block, "v1:i1001");
+        mark(&mut ctx, fma, block, "v2:i1001");
         let shuffle = ShflSyncDownF32Op::build(&mut ctx, a[3], a[0], a[4]);
-        mark(&mut ctx, shuffle, block, "v1:i0056");
+        mark(&mut ctx, shuffle, block, "v2:i0056");
         let shuffle = ShflSyncBflyI32Op::build(&mut ctx, a[3], a[4], a[4]);
-        mark(&mut ctx, shuffle, block, "v1:i0051");
+        mark(&mut ctx, shuffle, block, "v2:i0051");
         // Ordinary Rust selection and saturation survive the same consumer boundary.
         use dialect_mir::{
             ops::{MirCallOp, MirStoreOp},
@@ -1026,9 +1026,9 @@ mod cutlass_attention_numeric_pack_compiles_module {
         store.insert_at_back(block, &ctx);
 
         for (kind, ftz, marker) in [
-            (ScalarMathOperationAttr::Ex2, false, "v1:i0819"),
-            (ScalarMathOperationAttr::Lg2, false, "v1:i0786"),
-            (ScalarMathOperationAttr::Rcp, true, "v1:i0788"),
+            (ScalarMathOperationAttr::Ex2, false, "v2:i0819"),
+            (ScalarMathOperationAttr::Lg2, false, "v2:i0786"),
+            (ScalarMathOperationAttr::Rcp, true, "v2:i0788"),
         ] {
             let op = ScalarMathOp::build(
                 &mut ctx,
@@ -1053,21 +1053,21 @@ mod cutlass_attention_numeric_pack_compiles_module {
             ScalarArithmeticSubnormalAttr::Preserve,
             ScalarArithmeticSaturationAttr::None,
         );
-        mark(&mut ctx, op, block, "v1:i0418");
+        mark(&mut ctx, op, block, "v2:i0418");
         let op = CvtF16x2F32Op::build(&mut ctx, a[0], a[1]);
-        mark(&mut ctx, op, block, "v1:i0081");
+        mark(&mut ctx, op, block, "v2:i0081");
         let op = ReduxSyncFmaxOp::build(&mut ctx, a[3], a[0]);
-        mark(&mut ctx, op, block, "v1:i1007");
+        mark(&mut ctx, op, block, "v2:i1007");
         let op = SetMaxNRegIncOp::build(&mut ctx, 192);
-        mark(&mut ctx, op, block, "v1:i0915");
+        mark(&mut ctx, op, block, "v2:i0915");
         let op = CpAsyncCa4Op::build(&mut ctx, a[6], a[7]);
-        mark(&mut ctx, op, block, "v1:i0086");
+        mark(&mut ctx, op, block, "v2:i0086");
         let op = CpAsyncMbarrierArriveNoIncOp::build(&mut ctx, a[8]);
-        mark(&mut ctx, op, block, "v1:i0103");
+        mark(&mut ctx, op, block, "v2:i0103");
         let op = VoteSyncAllOp::build(&mut ctx, a[3], a[5]);
-        mark(&mut ctx, op, block, "v1:i0040");
+        mark(&mut ctx, op, block, "v2:i0040");
         let op = BarWarpSyncOp::build(&mut ctx, a[3]);
-        mark(&mut ctx, op, block, "v1:i0049");
+        mark(&mut ctx, op, block, "v2:i0049");
         let ret = Operation::new(
             &mut ctx,
             MirReturnOp::get_concrete_op_info(),
@@ -1186,7 +1186,7 @@ fn cutlass_warp_uniform_matches_cute_native_hint() {
     block.insert_at_back(func.deref(&ctx).get_region(0), &ctx);
     let output = block.deref(&ctx).arguments().next().unwrap();
     let tid =
-        append::<ReadPtxSregTidXOp>(&mut ctx, block, vec![], vec![word.into()], Some("v1:i0001"));
+        append::<ReadPtxSregTidXOp>(&mut ctx, block, vec![], vec![word.into()], Some("v2:i0001"));
     let tid = tid.deref(&ctx).get_result(0);
     let five = integer_constant(&mut ctx, block, word, 5, 32);
     let warp = append::<MirShrOp>(&mut ctx, block, vec![tid, five], vec![word.into()], None);
@@ -1198,7 +1198,7 @@ fn cutlass_warp_uniform_matches_cute_native_hint() {
         block,
         vec![full_mask, warp, zero],
         vec![word.into()],
-        Some("v1:i0050"),
+        Some("v2:i0050"),
     );
     let value = uniform.deref(&ctx).get_result(0);
     let store = append::<MirStoreOp>(&mut ctx, block, vec![output, value], vec![], None);

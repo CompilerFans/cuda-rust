@@ -730,6 +730,7 @@ mod tests {
                     ptx: std::path::Path::new("unused.ptx"),
                     cubin: std::path::Path::new("unused.cubin"),
                     mlir: None,
+                    maca_device_binary: std::path::Path::new("unused.devbin"),
                     stale_before_export: &[],
                 };
                 let request = ModulePipelineRequest::for_rust_pipeline(
@@ -789,6 +790,7 @@ mod tests {
                         ptx: &ptx,
                         cubin: &cubin,
                         mlir: None,
+                        maca_device_binary: std::path::Path::new("unused.devbin"),
                         stale_before_export: &[],
                     },
                     PipelineTrace::default(),

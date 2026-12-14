@@ -797,7 +797,7 @@ impl<const STAGES: u32, K> SingleCtaRing<STAGES, K> {
     /// All 32 lanes of the MMA warp must participate convergently in the election.
     #[inline(always)]
     pub unsafe fn commit_mma(self, count: u32) {
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::from(u32::MAX)) {
             unsafe {
                 tcgen05::tcgen05_commit(self.full_ptr(count).cast());
             }
@@ -810,7 +810,7 @@ impl<const STAGES: u32, K> SingleCtaRing<STAGES, K> {
     /// All 32 lanes of the MMA warp must participate convergently in the election.
     #[inline(always)]
     pub unsafe fn release_mma(self, count: u32) {
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::from(u32::MAX)) {
             unsafe {
                 tcgen05::tcgen05_commit(self.empty.add((count % STAGES) as usize).cast());
             }
@@ -825,7 +825,7 @@ impl<const STAGES: u32> SingleCtaRing<STAGES, TmaBarrier> {
     /// All 32 lanes of the producer warp must participate convergently in the election.
     #[inline(always)]
     pub unsafe fn producer_expect_tx<const TX_BYTES: u32>(self, count: u32) {
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::from(u32::MAX)) {
             unsafe {
                 let _ = ManagedBarrier::<Ready, TmaBarrier>::adopt_ready(self.full_ptr(count))
                     .arrive_expect_tx(TX_BYTES);

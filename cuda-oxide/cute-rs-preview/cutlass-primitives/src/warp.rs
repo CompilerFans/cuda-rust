@@ -19,14 +19,14 @@ pub fn shuffle_xor_f32(value: f32, lane_mask: u32) -> f32 {
 /// Every lane named in the mask must be converged at the call (sm_90+).
 #[inline(always)]
 pub fn elect_sync(mask: u32) -> (u32, bool) {
-    cuda_device::warp::elect_sync(mask)
+    cuda_device::warp::elect_sync(mask as u64)
 }
 
 /// Return whether this lane is elected from `mask` (sm_90+).
 /// Every lane named in the mask must be converged at the call.
 #[inline(always)]
 pub fn is_elected_sync(mask: u32) -> bool {
-    cuda_device::warp::is_elected_sync(mask)
+    cuda_device::warp::is_elected_sync(mask as u64)
 }
 
 /// Return `threadIdx.x / 32`, the warp ID for a one-dimensional thread block.
@@ -47,7 +47,7 @@ pub fn warp_id() -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync(mask: u32, value: u32, src_lane: u32) -> u32 {
-    cuda_device::warp::shuffle_sync(mask, value, src_lane)
+    cuda_device::warp::shuffle_sync(mask as u64, value, src_lane)
 }
 
 /// Sum FP32 values across a full warp in XOR-offset order 16, 8, 4, 2, 1.
@@ -92,7 +92,7 @@ pub unsafe fn all(predicate: bool) -> bool {
 /// ```
 #[inline(always)]
 pub unsafe fn bar_warp_sync(mask: u32) {
-    cuda_device::warp::sync_mask(mask)
+    cuda_device::warp::sync_mask(mask as u64)
 }
 
 /// Exchange a register with the lane selected by XORing `lane_mask`.
@@ -123,7 +123,7 @@ pub fn lane_id() -> u32 {
 #[must_use]
 #[inline(always)]
 pub fn activemask() -> u32 {
-    cuda_device::warp::active_mask()
+    cuda_device::warp::active_mask() as u32
 }
 
 /// Ballot across the lanes in `mask` (`vote.sync.ballot.b32`): bit `k` is set
@@ -139,7 +139,7 @@ pub fn activemask() -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_sync_ballot(mask: u32, predicate: bool) -> u32 {
-    cuda_device::warp::ballot_sync(mask, predicate)
+    cuda_device::warp::ballot_sync(mask as u64, predicate) as u32
 }
 
 /// Return whether `predicate` holds for at least one lane in `mask` (`vote.sync.any.pred`).
@@ -154,7 +154,7 @@ pub unsafe fn vote_sync_ballot(mask: u32, predicate: bool) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_sync_any(mask: u32, predicate: bool) -> bool {
-    cuda_device::warp::any_sync(mask, predicate)
+    cuda_device::warp::any_sync(mask as u64, predicate)
 }
 
 /// Return whether `predicate` holds for every lane in `mask` (`vote.sync.all.pred`).
@@ -169,7 +169,7 @@ pub unsafe fn vote_sync_any(mask: u32, predicate: bool) -> bool {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_sync_all(mask: u32, predicate: bool) -> bool {
-    cuda_device::warp::all_sync(mask, predicate)
+    cuda_device::warp::all_sync(mask as u64, predicate)
 }
 
 /// Exchange a register with the lane selected by XORing `lane_mask`, under an
@@ -186,7 +186,7 @@ pub unsafe fn vote_sync_all(mask: u32, predicate: bool) -> bool {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_bfly(mask: u32, value: u32, lane_mask: u32) -> u32 {
-    cuda_device::warp::shuffle_xor_sync(mask, value, lane_mask)
+    cuda_device::warp::shuffle_xor_sync(mask as u64, value, lane_mask)
 }
 
 /// FP32 form of [`shfl_sync_bfly`].
@@ -201,7 +201,7 @@ pub unsafe fn shfl_sync_bfly(mask: u32, value: u32, lane_mask: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_bfly_f32(mask: u32, value: f32, lane_mask: u32) -> f32 {
-    cuda_device::warp::shuffle_xor_f32_sync(mask, value, lane_mask)
+    cuda_device::warp::shuffle_xor_f32_sync(mask as u64, value, lane_mask)
 }
 
 /// Read the register of the lane `delta` below this lane, under an explicit
@@ -218,7 +218,7 @@ pub unsafe fn shfl_sync_bfly_f32(mask: u32, value: f32, lane_mask: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_up(mask: u32, value: u32, delta: u32) -> u32 {
-    cuda_device::warp::shuffle_up_sync(mask, value, delta)
+    cuda_device::warp::shuffle_up_sync(mask as u64, value, delta)
 }
 
 /// FP32 form of [`shfl_sync_up`].
@@ -233,7 +233,7 @@ pub unsafe fn shfl_sync_up(mask: u32, value: u32, delta: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_up_f32(mask: u32, value: f32, delta: u32) -> f32 {
-    cuda_device::warp::shuffle_up_f32_sync(mask, value, delta)
+    cuda_device::warp::shuffle_up_f32_sync(mask as u64, value, delta)
 }
 
 /// Read the register of the lane `delta` above this lane, under an explicit
@@ -250,7 +250,7 @@ pub unsafe fn shfl_sync_up_f32(mask: u32, value: f32, delta: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_down(mask: u32, value: u32, delta: u32) -> u32 {
-    cuda_device::warp::shuffle_down_sync(mask, value, delta)
+    cuda_device::warp::shuffle_down_sync(mask as u64, value, delta)
 }
 
 /// FP32 form of [`shfl_sync_down`].
@@ -265,5 +265,5 @@ pub unsafe fn shfl_sync_down(mask: u32, value: u32, delta: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shfl_sync_down_f32(mask: u32, value: f32, delta: u32) -> f32 {
-    cuda_device::warp::shuffle_down_f32_sync(mask, value, delta)
+    cuda_device::warp::shuffle_down_f32_sync(mask as u64, value, delta)
 }

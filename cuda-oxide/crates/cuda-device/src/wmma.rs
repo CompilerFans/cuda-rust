@@ -26,6 +26,58 @@
 //! memory accesses. Movmatrix and MMA are register-only and have no memory
 //! effect.
 
+/// Multiply one C500 Wave64-distributed FP16 tile and add an f32 accumulator.
+///
+/// Together, all 64 lanes compute `D = A x B + C` for a 16x16x16 native
+/// MXMACA MMA. Each lane supplies two packed FP16 registers for A and B and
+/// four f32 accumulator registers. Each packed `u32` contains two IEEE f16
+/// values, low half first.
+///
+/// This is intentionally separate from CUDA's `m16n8` operations: the wave
+/// width, tile shape, and per-lane fragment ABI are different.
+///
+/// # Safety
+///
+/// - All 64 lanes in the C500 wave must execute the call together.
+/// - `a`, `b`, and `c` must use the MXMACA 16x16x16 fragment layout.
+/// - Calling this API for a non-MACA target is unsupported.
+#[inline(never)]
+#[must_use]
+pub unsafe fn mma_m16n16k16_f32_f16(c: [f32; 4], a: [u32; 2], b: [u32; 2]) -> [f32; 4] {
+    let _ = (c, a, b);
+    unreachable!("mma_m16n16k16_f32_f16 called outside MACA kernel context")
+}
+
+/// C500 Wave64 16x16x16 BF16 MMA with four f32 accumulators per lane.
+/// Each `u32` packs two BF16 bit patterns, low half first.
+///
+/// # Safety
+///
+/// - All 64 lanes in the C500 wave must execute the call together.
+/// - `a`, `b`, and `c` must use the MXMACA 16x16x16 fragment layout.
+/// - Calling this API for a non-MACA target is unsupported.
+#[inline(never)]
+#[must_use]
+pub unsafe fn mma_m16n16k16_f32_bf16(c: [f32; 4], a: [u32; 2], b: [u32; 2]) -> [f32; 4] {
+    let _ = (c, a, b);
+    unreachable!("mma_m16n16k16_f32_bf16 called outside MACA kernel context")
+}
+
+/// C500 Wave64 16x16x16 signed INT8 MMA with i32 accumulators.
+/// Each multiplicand register packs four two's-complement i8 values.
+///
+/// # Safety
+///
+/// - All 64 lanes in the C500 wave must execute the call together.
+/// - `a`, `b`, and `c` must use the MXMACA 16x16x16 fragment layout.
+/// - Calling this API for a non-MACA target is unsupported.
+#[inline(never)]
+#[must_use]
+pub unsafe fn mma_m16n16k16_i32_i8(c: [i32; 4], a: u32, b: u32) -> [i32; 4] {
+    let _ = (c, a, b);
+    unreachable!("mma_m16n16k16_i32_i8 called outside MACA kernel context")
+}
+
 include!("generated/movmatrix.rs");
 
 // =============================================================================

@@ -37,6 +37,11 @@ const TRAP_PTX: &str = r#"
 }
 "#;
 
+/// The test JITs NVIDIA PTX, which cu-bridge rejects; CUDA-only.
+fn maca_cu_bridge() -> bool {
+    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::MacaCuBridge
+}
+
 fn on_fresh_thread<F: FnOnce() + Send + 'static>(f: F) {
     std::thread::spawn(f).join().expect("test thread panicked");
 }
@@ -126,6 +131,9 @@ impl IntoFuture for FaultingOp {
 
 #[test]
 fn device_fault_resolves_the_awaiting_future_with_the_driver_error() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let bytes = 64 << 20;

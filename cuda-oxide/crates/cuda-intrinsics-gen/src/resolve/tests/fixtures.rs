@@ -845,7 +845,7 @@ pub(super) fn vote_policy(mode: VoteMode) -> OverlayIntrinsic {
     record.source_record = Some(recipe.source_record.into());
     record.rust_module = "warp".into();
     record.rust_name = recipe.rust_name.into();
-    record.rust_arguments = vec!["u32".into(), "bool".into()];
+    record.rust_arguments = vec!["u64".into(), "bool".into()];
     record.rust_result = recipe.rust_result.into();
     record.safe = false;
     record.must_use = true;
@@ -858,8 +858,8 @@ pub(super) fn vote_policy(mode: VoteMode) -> OverlayIntrinsic {
     };
     record.dialect_op_type = recipe.dialect_op_type.into();
     record.dialect_op_name = recipe.dialect_op_name.into();
-    record.dialect_operands = vec!["i32".into(), "i1".into()];
-    record.dialect_results = vec![recipe.llvm_result.into()];
+    record.dialect_operands = vec!["i64".into(), "i1".into()];
+    record.dialect_results = vec![recipe.dialect_result.into()];
     record.llvm_symbol = Some(recipe.llvm_symbol.into());
     record.llvm_arguments = vec!["i32".into(), "i1".into()];
     record.llvm_results = vec![recipe.llvm_result.into()];
@@ -967,7 +967,7 @@ pub(super) fn warp_shuffle_policy(
     }
     record.rust_module = "warp".into();
     record.rust_name = recipe.rust_name.into();
-    record.rust_arguments = vec!["u32".into(), recipe.rust_value.into(), "u32".into()];
+    record.rust_arguments = vec!["u64".into(), recipe.rust_value.into(), "u32".into()];
     record.rust_result = recipe.rust_value.into();
     record.safe = false;
     record.must_use = true;
@@ -976,7 +976,7 @@ pub(super) fn warp_shuffle_policy(
     record.compatibility_rust_paths = vec![format!("cuda_device::warp::{}", recipe.rust_name)];
     record.dialect_op_type = recipe.dialect_op_type.into();
     record.dialect_op_name = recipe.dialect_op_name.into();
-    record.dialect_operands = vec!["i32".into(), recipe.dialect_value.into(), "i32".into()];
+    record.dialect_operands = vec!["i64".into(), recipe.dialect_value.into(), "i32".into()];
     record.dialect_results = vec![recipe.dialect_value.into()];
     record.pure = false;
     record.memory = "inaccessible_read_write".into();
@@ -1927,7 +1927,7 @@ pub(super) fn repo_without_evidence() -> CandidateTestRepo {
         "upstream.lock",
         "imported.json",
         "overlay.toml",
-        "abi-v1.toml",
+        "abi-v2.toml",
     ] {
         fs::copy(source.join("intrinsics").join(name), input.join(name)).unwrap();
     }

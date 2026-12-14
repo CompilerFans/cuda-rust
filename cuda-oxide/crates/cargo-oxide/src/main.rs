@@ -65,6 +65,24 @@ struct Cli {
     command: Commands,
 }
 
+/// Target GPU backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum TargetBackend {
+    /// NVIDIA CUDA (default)
+    Cuda,
+    /// MetaX GPU (MXMACA)
+    Maca,
+}
+
+impl TargetBackend {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Cuda => "cuda",
+            Self::Maca => "maca",
+        }
+    }
+}
+
 /// Available subcommands for `cargo oxide`.
 #[derive(Subcommand)]
 enum Commands {
@@ -90,6 +108,9 @@ enum Commands {
         /// in the environment for a non-interactive override.
         #[arg(long)]
         arch: Option<String>,
+        /// Target GPU backend (cuda or maca)
+        #[arg(long, value_enum)]
+        target: Option<TargetBackend>,
         /// Comma-separated list of features to enable
         #[arg(long)]
         features: Option<String>,
@@ -183,6 +204,9 @@ enum Commands {
         /// Target architecture (e.g., sm_90, sm_100, sm_120)
         #[arg(long)]
         arch: Option<String>,
+        /// Target GPU backend (cuda or maca)
+        #[arg(long, value_enum)]
+        target: Option<TargetBackend>,
         /// Comma-separated list of features to enable
         #[arg(long)]
         features: Option<String>,
@@ -799,6 +823,7 @@ fn main() {
             example,
             emit_nvvm_ir,
             arch,
+            target,
             features,
             device_features,
             bin,
@@ -818,6 +843,7 @@ fn main() {
                 materialize_cubin,
                 arch.as_deref(),
             );
+            let target_backend = target.map(TargetBackend::as_str);
             commands::codegen_run(
                 &ctx,
                 &example,
@@ -828,6 +854,7 @@ fn main() {
                 device_features.as_deref(),
                 bin.as_deref(),
                 no_fmad,
+                target_backend,
                 unchecked_indexing,
                 commands::DeviceDebug::from_flags(lineinfo, device_debug),
                 materialize_cubin,
@@ -872,6 +899,7 @@ fn main() {
             example,
             emit_nvvm_ir,
             arch,
+            target,
             features,
             device_features,
             verbose,
@@ -903,6 +931,7 @@ fn main() {
                     arch.as_deref(),
                 );
                 commands::warn_for_default_build_arch(&ctx, arch.as_deref());
+                let target_backend = target.map(TargetBackend::as_str);
                 commands::codegen_build(
                     &ctx,
                     &example,
@@ -912,6 +941,7 @@ fn main() {
                     features.as_deref(),
                     device_features.as_deref(),
                     no_fmad,
+                    target_backend,
                     unchecked_indexing,
                     commands::DeviceDebug::from_flags(lineinfo, device_debug),
                     debug_assertions,
@@ -952,6 +982,7 @@ fn main() {
                         device_codegen_crate: device_codegen_crate.as_deref(),
                         device_cfgs: &device_cfgs,
                         no_fmad,
+                        target_backend: target.map(TargetBackend::as_str),
                         unchecked_indexing,
                         materialize_cubin,
                         device_debug: commands::DeviceDebug::from_flags(lineinfo, device_debug),
@@ -1070,6 +1101,7 @@ fn main() {
                     device_codegen_crate: device_codegen_crate.as_deref(),
                     device_cfgs: &device_cfgs,
                     no_fmad,
+                    target_backend: None,
                     unchecked_indexing,
                     materialize_cubin,
                     device_debug: commands::DeviceDebug::from_flags(lineinfo, device_debug),
@@ -1657,6 +1689,25 @@ mod tests {
             panic!("expected build command");
         };
         assert!(debug_assertions);
+    }
+
+    #[test]
+    fn target_backend_is_optional_and_preserves_explicit_cuda_or_maca() {
+        let default = Cli::try_parse_from(["cargo-oxide", "build", "vecadd"])
+            .expect("build target backend should be optional");
+        let Commands::Build { target, .. } = default.command else {
+            panic!("expected build command");
+        };
+        assert_eq!(target, None);
+
+        for (value, expected) in [("cuda", TargetBackend::Cuda), ("maca", TargetBackend::Maca)] {
+            let cli =
+                Cli::try_parse_from(["cargo-oxide", "build", "vecadd", "--target", value]).unwrap();
+            let Commands::Build { target, .. } = cli.command else {
+                panic!("expected build command");
+            };
+            assert_eq!(target, Some(expected));
+        }
     }
 
     #[test]

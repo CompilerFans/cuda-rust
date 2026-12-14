@@ -6,7 +6,7 @@
 //! Negative test: a raw crate from a newer intrinsic ABI must fail closed.
 
 use cuda_device::kernel;
-use cuda_intrinsics::__cuda_oxide_intrinsic_abi_v2::i0001;
+use cuda_intrinsics::__cuda_oxide_intrinsic_abi_v3::i0001;
 
 #[kernel]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -19,5 +19,5 @@ pub fn unsupported_intrinsic_abi(output: *mut u32) {
 }
 
 fn main() {
-    println!("This example must fail: cuda-oxide supports intrinsic ABI v1, not v2.");
+    println!("This example must fail: cuda-oxide supports intrinsic ABI v2, not v3.");
 }

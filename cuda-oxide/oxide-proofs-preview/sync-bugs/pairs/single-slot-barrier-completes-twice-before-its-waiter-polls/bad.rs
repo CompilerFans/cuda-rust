@@ -75,7 +75,7 @@ mod kernels {
                 // BUG: single slot, parity c % 2.
                 while !mbarrier_try_wait_parity(&raw const UPDATE_READY0, c & 1) {}
                 acc += VAL[slot];
-                warp::sync_mask(u32::MAX);
+                warp::sync_mask(u64::MAX);
 
                 slot += 1;
                 if slot == 2 {

@@ -95,15 +95,15 @@ fn full_cute_attention_numeric_pack_keeps_precise_intrinsics() {
     let a = block.deref(&ctx).arguments().collect::<Vec<_>>();
     // Distinct dynamic packed words retain both FP32 lanes through native arithmetic.
     let add = AddF32x2Op::build(&mut ctx, a[12], a[13]);
-    mark(&mut ctx, add, block, "v1:i0995");
+    mark(&mut ctx, add, block, "v2:i0995");
     let mul = MulF32x2Op::build(&mut ctx, a[12], a[13]);
-    mark(&mut ctx, mul, block, "v1:i0999");
+    mark(&mut ctx, mul, block, "v2:i0999");
     let fma = FmaF32x2Op::build(&mut ctx, a[12], a[13], a[14]);
-    mark(&mut ctx, fma, block, "v1:i1001");
+    mark(&mut ctx, fma, block, "v2:i1001");
     let shuffle = ShflSyncDownF32Op::build(&mut ctx, a[3], a[0], a[4]);
-    mark(&mut ctx, shuffle, block, "v1:i0056");
+    mark(&mut ctx, shuffle, block, "v2:i0056");
     let shuffle = ShflSyncBflyI32Op::build(&mut ctx, a[3], a[4], a[4]);
-    mark(&mut ctx, shuffle, block, "v1:i0051");
+    mark(&mut ctx, shuffle, block, "v2:i0051");
     // Ordinary Rust selection and saturation survive the same consumer boundary.
     use dialect_mir::{
         ops::{MirCallOp, MirStoreOp},
@@ -144,9 +144,9 @@ fn full_cute_attention_numeric_pack_keeps_precise_intrinsics() {
     store.insert_at_back(block, &ctx);
 
     for (kind, ftz, marker) in [
-        (ScalarMathOperationAttr::Ex2, false, "v1:i0819"),
-        (ScalarMathOperationAttr::Lg2, false, "v1:i0786"),
-        (ScalarMathOperationAttr::Rcp, true, "v1:i0788"),
+        (ScalarMathOperationAttr::Ex2, false, "v2:i0819"),
+        (ScalarMathOperationAttr::Lg2, false, "v2:i0786"),
+        (ScalarMathOperationAttr::Rcp, true, "v2:i0788"),
     ] {
         let op = ScalarMathOp::build(
             &mut ctx,
@@ -171,21 +171,21 @@ fn full_cute_attention_numeric_pack_keeps_precise_intrinsics() {
         ScalarArithmeticSubnormalAttr::Preserve,
         ScalarArithmeticSaturationAttr::None,
     );
-    mark(&mut ctx, op, block, "v1:i0418");
+    mark(&mut ctx, op, block, "v2:i0418");
     let op = CvtF16x2F32Op::build(&mut ctx, a[0], a[1]);
-    mark(&mut ctx, op, block, "v1:i0081");
+    mark(&mut ctx, op, block, "v2:i0081");
     let op = ReduxSyncFmaxOp::build(&mut ctx, a[3], a[0]);
-    mark(&mut ctx, op, block, "v1:i1007");
+    mark(&mut ctx, op, block, "v2:i1007");
     let op = SetMaxNRegIncOp::build(&mut ctx, 192);
-    mark(&mut ctx, op, block, "v1:i0915");
+    mark(&mut ctx, op, block, "v2:i0915");
     let op = CpAsyncCa4Op::build(&mut ctx, a[6], a[7]);
-    mark(&mut ctx, op, block, "v1:i0086");
+    mark(&mut ctx, op, block, "v2:i0086");
     let op = CpAsyncMbarrierArriveNoIncOp::build(&mut ctx, a[8]);
-    mark(&mut ctx, op, block, "v1:i0103");
+    mark(&mut ctx, op, block, "v2:i0103");
     let op = VoteSyncAllOp::build(&mut ctx, a[3], a[5]);
-    mark(&mut ctx, op, block, "v1:i0040");
+    mark(&mut ctx, op, block, "v2:i0040");
     let op = BarWarpSyncOp::build(&mut ctx, a[3]);
-    mark(&mut ctx, op, block, "v1:i0049");
+    mark(&mut ctx, op, block, "v2:i0049");
     let ret = Operation::new(
         &mut ctx,
         MirReturnOp::get_concrete_op_info(),

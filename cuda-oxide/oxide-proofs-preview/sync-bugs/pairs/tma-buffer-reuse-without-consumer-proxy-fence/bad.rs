@@ -100,7 +100,7 @@ mod kernels {
                 // TMA reuse right after the generic reads, without `fence.proxy.async`.
                 // The DSL's elect_sync is warp-collective: the whole warp is here before the
                 // elected lane releases the buffer. `lane_id == 0` alone does not give that.
-                warp::sync_mask(u32::MAX);
+                warp::sync_mask(u64::MAX);
                 if lane_id == 0 {
                     let _ = mbarrier_arrive(&raw const EMPTY);
                 }

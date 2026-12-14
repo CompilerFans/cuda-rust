@@ -20,7 +20,7 @@
 use cuda_device::{DisjointSlice, kernel, warp};
 use cuda_host::cuda_module;
 
-const FULL_MASK: u32 = 0xffff_ffff;
+const FULL_MASK: u64 = u64::MAX;
 
 /// Device helpers that return a reduction directly (#811): the result reaches
 /// the helper's `return` without passing through a store, the shape a generic

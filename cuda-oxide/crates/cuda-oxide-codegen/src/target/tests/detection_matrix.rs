@@ -1029,12 +1029,12 @@ fn generated_b1_floors_match_text_detection_on_both_backends() {
     };
 
     for (marker, mnemonic) in [
-        ("v1:i0157", B1_XOR_MMA_MNEMONICS[0]),
-        ("v1:i0158", B1_XOR_MMA_MNEMONICS[1]),
-        ("v1:i0159", B1_XOR_MMA_MNEMONICS[2]),
-        ("v1:i0160", B1_AND_MMA_MNEMONICS[0]),
-        ("v1:i0161", B1_AND_MMA_MNEMONICS[1]),
-        ("v1:i0162", B1_AND_MMA_MNEMONICS[2]),
+        ("v2:i0157", B1_XOR_MMA_MNEMONICS[0]),
+        ("v2:i0158", B1_XOR_MMA_MNEMONICS[1]),
+        ("v2:i0159", B1_XOR_MMA_MNEMONICS[2]),
+        ("v2:i0160", B1_AND_MMA_MNEMONICS[0]),
+        ("v2:i0161", B1_AND_MMA_MNEMONICS[1]),
+        ("v2:i0162", B1_AND_MMA_MNEMONICS[2]),
     ] {
         let instruction = format!("{mnemonic} {{$0}}, {{$1}}, {{$2}}, {{$3}};");
         let detected = detect_module_requirements_in_llvm_text(&instruction);

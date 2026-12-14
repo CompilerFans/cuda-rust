@@ -29,7 +29,7 @@ pub fn register_nvvm_numeric_pack(
     registry.register_attribute::<ScalarMathSubnormalAttr>(DropAttribute)?;
     registry.register_operation::<ScalarMathOp>(MathTranslation)?;
     registry.register_operation::<ShflSyncBflyF32Op>(IntrinsicTranslation {
-        marker: "v1:i0055",
+        marker: "v2:i0055",
         name: "llvm.nvvm.shfl.sync.bfly.f32",
         operands: 3,
         shuffle: true,
@@ -83,9 +83,9 @@ fn register_nvvm_numeric_common_pack(
             })?;
         };
     }
-    packed!(AddF32x2Op, "v1:i0995", "nvvm.add.packed.f32x2", 2);
-    packed!(MulF32x2Op, "v1:i0999", "nvvm.mul.packed.f32x2", 2);
-    packed!(FmaF32x2Op, "v1:i1001", "nvvm.fma.packed.f32x2", 3);
+    packed!(AddF32x2Op, "v2:i0995", "nvvm.add.packed.f32x2", 2);
+    packed!(MulF32x2Op, "v2:i0999", "nvvm.mul.packed.f32x2", 2);
+    packed!(FmaF32x2Op, "v2:i1001", "nvvm.fma.packed.f32x2", 3);
 
     /// Register one direct intrinsic call with its operand count and shuffle contract.
     macro_rules! direct {
@@ -106,35 +106,35 @@ fn register_nvvm_numeric_common_pack(
     registry.register_operation::<BarWarpSyncOp>(SyncTranslation(4))?;
     direct!(
         ShflSyncDownF32Op,
-        "v1:i0056",
+        "v2:i0056",
         "llvm.nvvm.shfl.sync.down.f32",
         3,
         true
     );
     direct!(
         ShflSyncDownI32Op,
-        "v1:i0052",
+        "v2:i0052",
         "llvm.nvvm.shfl.sync.down.i32",
         3,
         true
     );
     direct!(
         ShflSyncIdxF32Op,
-        "v1:i0054",
+        "v2:i0054",
         "llvm.nvvm.shfl.sync.idx.f32",
         3,
         true
     );
     direct!(
         ShflSyncIdxI32Op,
-        "v1:i0050",
+        "v2:i0050",
         "llvm.nvvm.shfl.sync.idx.i32",
         3,
         true
     );
     direct!(
         ShflSyncBflyI32Op,
-        "v1:i0051",
+        "v2:i0051",
         "llvm.nvvm.shfl.sync.bfly.i32",
         3,
         true
@@ -162,7 +162,7 @@ pub(crate) fn register_diag_numeric_ops(
     Ok(())
 }
 
-/// Lower `nvvm.packed_atomic_add` (`v1:i0014` / `v1:i0015`) to side-effecting inline PTX
+/// Lower `nvvm.packed_atomic_add` (`v2:i0014` / `v2:i0015`) to side-effecting inline PTX
 /// `atom.global.add.noftz.{f16x2,bf16x2}`, matching `mir-lower`'s `convert_packed_atom_add`.
 struct PackedAtomicAddTranslation;
 impl OperationTranslation for PackedAtomicAddTranslation {
@@ -199,7 +199,7 @@ impl OperationTranslation for PackedAtomicAddTranslation {
                 Some(&PackedAtomicRoundingAttr::Rn),
                 Some(&PackedAtomicSubnormalAttr::NoFtz),
                 Some(&PackedAtomicAtomicityAttr::PerElement),
-            ) => ("v1:i0014", "atom.global.add.noftz.f16x2 $0, [$1], $2;"),
+            ) => ("v2:i0014", "atom.global.add.noftz.f16x2 $0, [$1], $2;"),
             (
                 Some(&PackedAtomicFormatAttr::Bf16x2),
                 Some(&PackedAtomicStateSpaceAttr::Global),
@@ -208,7 +208,7 @@ impl OperationTranslation for PackedAtomicAddTranslation {
                 Some(&PackedAtomicRoundingAttr::Rn),
                 Some(&PackedAtomicSubnormalAttr::NoFtz),
                 Some(&PackedAtomicAtomicityAttr::PerElement),
-            ) => ("v1:i0015", "atom.global.add.noftz.bf16x2 $0, [$1], $2;"),
+            ) => ("v2:i0015", "atom.global.add.noftz.bf16x2 $0, [$1], $2;"),
             _ => return Err("unsupported nvvm.packed_atomic_add selector combination".into()),
         };
         require_input(&mut input, marker, 2, 1)?;
@@ -216,9 +216,9 @@ impl OperationTranslation for PackedAtomicAddTranslation {
     }
 }
 
-/// Lower compatibility `nvvm.atom_add_{f16x2,bf16x2}` (`v1:i0014` / `v1:i0015`) operations.
+/// Lower compatibility `nvvm.atom_add_{f16x2,bf16x2}` (`v2:i0014` / `v2:i0015`) operations.
 struct CompatPackedAtomicAddTranslation(
-    #[doc = "True selects `bf16x2` (`v1:i0015`); false selects `f16x2` (`v1:i0014`)."] bool,
+    #[doc = "True selects `bf16x2` (`v2:i0015`); false selects `f16x2` (`v2:i0014`)."] bool,
 );
 impl OperationTranslation for CompatPackedAtomicAddTranslation {
     fn translate(
@@ -232,12 +232,12 @@ impl OperationTranslation for CompatPackedAtomicAddTranslation {
             NvvmAtomAddBf16x2Op::new(source)
                 .verify(ctx)
                 .map_err(|e| e.to_string())?;
-            ("v1:i0015", "atom.global.add.noftz.bf16x2 $0, [$1], $2;")
+            ("v2:i0015", "atom.global.add.noftz.bf16x2 $0, [$1], $2;")
         } else {
             NvvmAtomAddF16x2Op::new(source)
                 .verify(ctx)
                 .map_err(|e| e.to_string())?;
-            ("v1:i0014", "atom.global.add.noftz.f16x2 $0, [$1], $2;")
+            ("v2:i0014", "atom.global.add.noftz.f16x2 $0, [$1], $2;")
         };
         require_input(&mut input, marker, 2, 1)?;
         emit_packed_atomic_asm(input, instruction)
@@ -361,25 +361,25 @@ impl OperationTranslation for MathTranslation {
         );
         let (marker, name) = match (pair.0.as_deref(), pair.1.as_deref()) {
             (Some(ScalarMathOperationAttr::Ex2), Some(ScalarMathSubnormalAttr::Preserve)) => {
-                ("v1:i0819", "llvm.nvvm.ex2.approx.f32")
+                ("v2:i0819", "llvm.nvvm.ex2.approx.f32")
             }
             (Some(ScalarMathOperationAttr::Ex2), Some(ScalarMathSubnormalAttr::Ftz)) => {
-                ("v1:i0820", "llvm.nvvm.ex2.approx.ftz.f32")
+                ("v2:i0820", "llvm.nvvm.ex2.approx.ftz.f32")
             }
             (Some(ScalarMathOperationAttr::Lg2), Some(ScalarMathSubnormalAttr::Preserve)) => {
-                ("v1:i0786", "llvm.nvvm.lg2.approx.f")
+                ("v2:i0786", "llvm.nvvm.lg2.approx.f")
             }
             (Some(ScalarMathOperationAttr::Lg2), Some(ScalarMathSubnormalAttr::Ftz)) => {
-                ("v1:i0787", "llvm.nvvm.lg2.approx.ftz.f")
+                ("v2:i0787", "llvm.nvvm.lg2.approx.ftz.f")
             }
             (Some(ScalarMathOperationAttr::Rcp), Some(ScalarMathSubnormalAttr::Ftz)) => {
-                ("v1:i0788", "llvm.nvvm.rcp.approx.ftz.f")
+                ("v2:i0788", "llvm.nvvm.rcp.approx.ftz.f")
             }
             (Some(ScalarMathOperationAttr::Sin), Some(ScalarMathSubnormalAttr::Preserve)) => {
-                ("v1:i0782", "llvm.nvvm.sin.approx.f")
+                ("v2:i0782", "llvm.nvvm.sin.approx.f")
             }
             (Some(ScalarMathOperationAttr::Rsqrt), Some(ScalarMathSubnormalAttr::Preserve)) => {
-                ("v1:i0802", "llvm.nvvm.rsqrt.approx.f")
+                ("v2:i0802", "llvm.nvvm.rsqrt.approx.f")
             }
             _ => {
                 return Err(
@@ -418,8 +418,8 @@ impl OperationTranslation for ArithmeticTranslation {
             return Err("numeric pack supports unsaturated FP32 round-nearest FMA only".into());
         }
         let (marker, name) = match op.get_attr_nvvm_scalar_arithmetic_subnormal(ctx).as_deref() {
-            Some(ScalarArithmeticSubnormalAttr::Preserve) => ("v1:i0418", "llvm.nvvm.fma.rn.f"),
-            Some(ScalarArithmeticSubnormalAttr::Ftz) => ("v1:i0419", "llvm.nvvm.fma.rn.ftz.f"),
+            Some(ScalarArithmeticSubnormalAttr::Preserve) => ("v2:i0418", "llvm.nvvm.fma.rn.f"),
+            Some(ScalarArithmeticSubnormalAttr::Ftz) => ("v2:i0419", "llvm.nvvm.fma.rn.ftz.f"),
             _ => return Err("FP32 FMA requires a subnormal policy".into()),
         };
         require_input(&mut input, marker, 3, 1)?;
@@ -509,7 +509,7 @@ impl OperationTranslation for RegisterTranslation {
         input.attributes.remove("register_count");
         require_input(
             &mut input,
-            if self.0 { "v1:i0915" } else { "v1:i0916" },
+            if self.0 { "v2:i0915" } else { "v2:i0916" },
             0,
             0,
         )?;
@@ -545,7 +545,7 @@ impl OperationTranslation for PackTranslation {
         CvtF16x2F32Op::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0081", 2, 1)?;
+        require_input(&mut input, "v2:i0081", 2, 1)?;
         let (result, packed) = fresh(
             session,
             MlirType::Vector {
@@ -593,7 +593,7 @@ impl OperationTranslation for PackE4m3x2Translation {
         CvtRnSatfiniteE4m3x2F32Op::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0259", 2, 1)?;
+        require_input(&mut input, "v2:i0259", 2, 1)?;
         // Canonical Rust API is (low, high); LLVM's intrinsic is (high, low).
         input.operands.reverse();
         Ok(vec![intrinsic(input, "llvm.nvvm.ff.to.e4m3x2.rn")?])
@@ -618,37 +618,37 @@ impl OperationTranslation for SyncTranslation {
                 ReduxSyncFmaxOp::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i1007", 2, 1)
+                ("v2:i1007", 2, 1)
             }
             1 => {
                 CpAsyncCa4Op::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i0086", 2, 0)
+                ("v2:i0086", 2, 0)
             }
             2 => {
                 CpAsyncMbarrierArriveNoIncOp::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i0103", 1, 0)
+                ("v2:i0103", 1, 0)
             }
             3 => {
                 VoteSyncAllOp::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i0040", 2, 1)
+                ("v2:i0040", 2, 1)
             }
             4 => {
                 BarWarpSyncOp::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i0049", 1, 0)
+                ("v2:i0049", 1, 0)
             }
             5 => {
                 CpAsyncCg16Op::new(source)
                     .verify(ctx)
                     .map_err(|e| e.to_string())?;
-                ("v1:i0092", 2, 0)
+                ("v2:i0092", 2, 0)
             }
             _ => unreachable!(),
         };

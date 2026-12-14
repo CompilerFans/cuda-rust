@@ -56,6 +56,7 @@ pub mod iket;
 pub mod indexing;
 pub mod integer_minmax;
 pub mod layout;
+pub mod maca_mma;
 pub mod memory;
 pub mod saturating;
 pub mod tma;

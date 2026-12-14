@@ -6,9 +6,9 @@
 #![no_std]
 
 /// Deliberately unsupported raw-intrinsic ABI used by the negative example.
-pub mod __cuda_oxide_intrinsic_abi_v2 {
+pub mod __cuda_oxide_intrinsic_abi_v3 {
     #[inline(never)]
     pub fn i0001() -> u32 {
-        unreachable!("fake ABI-v2 intrinsic executed")
+        unreachable!("fake ABI-v3 intrinsic executed")
     }
 }

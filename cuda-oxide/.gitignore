@@ -19,6 +19,7 @@
 *.bc
 *.mlir
 *.cubin
+*.devbin
 *.identity
 *.gpu
 *.fatbin

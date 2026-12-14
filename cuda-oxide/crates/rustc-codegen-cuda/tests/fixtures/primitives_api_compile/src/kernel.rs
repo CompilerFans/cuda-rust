@@ -138,7 +138,7 @@ mod probes {
             cluster::barrier_cluster_wait_aligned();
             cluster::barrier_cluster_arrive_relaxed();
             cluster::barrier_cluster_arrive_relaxed_aligned();
-            let (lane, elected) = warp::elect_sync(u32::MAX);
+            let (lane, elected) = warp::elect_sync(u64::MAX);
             out.write(lane as u64);
             out.add(1).write(elected as u64);
             out.add(2).write(

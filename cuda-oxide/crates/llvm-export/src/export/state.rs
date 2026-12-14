@@ -15,7 +15,7 @@ use crate::ops::{
 };
 
 use super::{
-    config::{DebugKind, FunctionLocalStaticPlacement, NvvmIrDialect},
+    config::{DebugKind, FunctionLocalStaticPlacement, KernelCallingConvention, NvvmIrDialect},
     externs::DeviceExternDecl,
 };
 
@@ -119,8 +119,8 @@ pub(super) struct ModuleExportState<'a> {
     pub(super) function_abi_alignments: Vec<FunctionAbiAlignment>,
     /// Parameters carrying LLVM `byval` plus NVVM `grid_constant` semantics.
     pub(super) grid_constant_kernels: Vec<KernelGridConstants>,
-    /// Whether to print `ptx_kernel` on kernel definitions.
-    pub(super) emit_ptx_kernel_keyword: bool,
+    /// Calling convention printed on kernel declarations and definitions.
+    pub(super) kernel_calling_convention: KernelCallingConvention,
     /// Track device function names for @llvm.used (standalone device fn compilation)
     pub(super) device_functions: Vec<String>,
     /// Defined globals retain external linkage because CUDA host code can
@@ -171,6 +171,10 @@ pub(super) struct ModuleExportState<'a> {
     pub(super) debug_function_local_static_placement: FunctionLocalStaticPlacement,
     /// NVVM textual dialect, or `None` for the ordinary PTX/llc path.
     pub(super) nvvm_ir_dialect: Option<NvvmIrDialect>,
+    /// Address space in which `alloca` results are materialized (0 = generic).
+    /// Non-zero targets (MXMACA) emit `alloca ..., addrspace(N)` plus an
+    /// `addrspacecast` back to a generic pointer.
+    pub(super) alloca_address_space: u32,
     /// The single compile unit used for Stage 2 line-table debug info.
     pub(super) debug_compile_unit: Option<usize>,
     /// `DIFile` nodes keyed by the source path they describe.
@@ -241,10 +245,11 @@ pub(super) struct DebugSharedFunctionScope {
 impl<'a> ModuleExportState<'a> {
     pub(super) fn new(
         ctx: &'a pliron::context::Context,
-        emit_ptx_kernel_keyword: bool,
+        kernel_calling_convention: KernelCallingConvention,
         debug_kind: DebugKind,
         nvvm_ir_dialect: Option<NvvmIrDialect>,
         debug_function_local_static_placement: FunctionLocalStaticPlacement,
+        alloca_address_space: u32,
     ) -> Self {
         Self {
             ctx,
@@ -254,7 +259,7 @@ impl<'a> ModuleExportState<'a> {
             all_kernels: Vec::new(),
             function_abi_alignments: Vec::new(),
             grid_constant_kernels: Vec::new(),
-            emit_ptx_kernel_keyword,
+            kernel_calling_convention,
             device_functions: Vec::new(),
             public_globals: Vec::new(),
             retained_globals: Vec::new(),
@@ -272,6 +277,7 @@ impl<'a> ModuleExportState<'a> {
             shared_pointer_size_bits: 32,
             debug_function_local_static_placement,
             nvvm_ir_dialect,
+            alloca_address_space,
             debug_compile_unit: None,
             debug_files: FxHashMap::default(),
             debug_subroutine_type: None,

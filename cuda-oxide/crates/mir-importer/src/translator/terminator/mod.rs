@@ -2133,9 +2133,9 @@ fn emit_trap_unreachable_after(
     trap_op.deref_mut(ctx).set_loc(loc.clone());
     // `nvvm.trap` is a generated intrinsic; the target-requirements
     // verifier rejects it without its exact ABI marker (`i0295` is
-    // trap's append-only id in intrinsics/abi-v1.toml, the same marker
+    // trap's append-only id in intrinsics/abi-v2.toml, the same marker
     // the generated `debug::trap` dispatch attaches).
-    helpers::set_generated_intrinsic_marker(ctx, trap_op, "v1:i0295");
+    helpers::set_generated_intrinsic_marker(ctx, trap_op, "v2:i0295");
     if let Some(prev) = prev_op {
         trap_op.insert_after(ctx, prev);
     } else {
@@ -2764,6 +2764,24 @@ fn try_dispatch_intrinsic(
         block_map,
         loc.clone(),
         type_substs,
+    )? {
+        return Ok(Some(operation));
+    }
+
+    // MXMACA (MetaX C500) native Wave64 MMA extension: these three
+    // `mma_m16n16k16_*` intrinsics are not part of the generated catalog.
+    if let Some(operation) = intrinsics::maca_mma::try_dispatch(
+        ctx,
+        body,
+        name,
+        args,
+        destination,
+        target,
+        block_ptr,
+        prev_op,
+        value_map,
+        block_map,
+        loc.clone(),
     )? {
         return Ok(Some(operation));
     }
@@ -3722,6 +3740,6 @@ mod tests {
             .attributes
             .get(&marker_key)
             .expect("`nvvm.trap` carries its generated-intrinsic ABI marker");
-        assert_eq!(String::from(marker.clone()), "v1:i0295");
+        assert_eq!(String::from(marker.clone()), "v2:i0295");
     }
 }

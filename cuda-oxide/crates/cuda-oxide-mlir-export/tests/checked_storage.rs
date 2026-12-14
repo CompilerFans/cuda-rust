@@ -356,7 +356,7 @@ fn primitive_contract_failure_emits_trap_before_unreachable() {
     let trap = append::<dialect_nvvm::ops::TrapOp>(&mut ctx, block, vec![], vec![]);
     trap.deref_mut(&ctx).attributes.set(
         "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-        StringAttr::new("v1:i0295".into()),
+        StringAttr::new("v2:i0295".into()),
     );
     append::<MirUnreachableOp>(&mut ctx, block, vec![], vec![]);
     let text = render(&ctx, &module).unwrap();

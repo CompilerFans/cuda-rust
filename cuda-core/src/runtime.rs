@@ -359,7 +359,22 @@ impl Context {
         filename: &str,
     ) -> Result<Arc<Module>, DriverError> {
         self.bind_to_thread()?;
-        let cu_module = { module::load(filename) }?;
+        // On MXMACA the pipeline publishes `.devbin` next to the `.ll`; a
+        // caller that still names the PTX companion gets the loadable device
+        // binary when it exists.
+        let actual_filename = if filename.ends_with(".ptx")
+            && cuda_bindings::CUDA_DRIVER_BACKEND == cuda_bindings::CudaDriverBackend::MacaCuBridge
+        {
+            let devbin = filename.replace(".ptx", ".devbin");
+            if std::path::Path::new(&devbin).exists() {
+                devbin
+            } else {
+                filename.to_string()
+            }
+        } else {
+            filename.to_string()
+        };
+        let cu_module = { module::load(&actual_filename) }?;
         Ok(Arc::new(Module {
             cu_module,
             context: self.clone(),

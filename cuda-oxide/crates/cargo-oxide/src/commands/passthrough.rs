@@ -71,6 +71,7 @@ pub struct CargoPassthroughOptions<'a> {
     pub device_codegen_crate: Option<&'a str>,
     pub device_cfgs: &'a [String],
     pub no_fmad: bool,
+    pub target_backend: Option<&'a str>,
     pub unchecked_indexing: bool,
     pub materialize_cubin: bool,
     pub device_debug: DeviceDebug,
@@ -163,6 +164,54 @@ pub(super) fn resolve_device_codegen_crates(
         .filter(|value| !value.trim().is_empty())
         .map(normalize_device_codegen_crates)
         .transpose()
+}
+
+pub(super) fn resolve_target_backend(
+    explicit: Option<&str>,
+    inherited: Option<&str>,
+    configured: Option<&str>,
+) -> Result<String, String> {
+    let value = explicit.or(inherited).or(configured).unwrap_or("cuda");
+    match value.trim().to_ascii_lowercase().as_str() {
+        "cuda" => Ok("cuda".to_string()),
+        "maca" => Ok("maca".to_string()),
+        _ => Err(format!(
+            "invalid {TARGET_BACKEND_ENV} value `{value}`; expected `cuda` or `maca`"
+        )),
+    }
+}
+
+fn configured_target_backend(ctx: &Context, explicit: Option<&str>) -> Result<String, String> {
+    let inherited = std::env::var(TARGET_BACKEND_ENV).ok();
+    resolve_target_backend(
+        explicit,
+        inherited.as_deref(),
+        project_config_env(ctx, TARGET_BACKEND_ENV),
+    )
+}
+
+pub(super) fn configured_target_backend_or_exit(ctx: &Context, explicit: Option<&str>) -> String {
+    configured_target_backend(ctx, explicit).unwrap_or_else(|message| {
+        eprintln!("Error: {message}");
+        std::process::exit(2);
+    })
+}
+
+/// Resolve the target backend from an injected environment snapshot, for the
+/// `_with_env` fingerprint helpers.
+pub(super) fn resolved_target_backend_from_env(
+    ctx: &Context,
+    inherited_env: &BTreeMap<String, Vec<u8>>,
+) -> String {
+    // Match `std::env::var`: a non-Unicode value counts as absent.
+    let inherited = inherited_env
+        .get(TARGET_BACKEND_ENV)
+        .and_then(|bytes| std::str::from_utf8(bytes).ok());
+    resolve_target_backend(None, inherited, project_config_env(ctx, TARGET_BACKEND_ENV))
+        .unwrap_or_else(|message| {
+            eprintln!("Error: {message}");
+            std::process::exit(2);
+        })
 }
 
 /// The ambient environment, in the shape the fingerprint helpers consume.
@@ -283,6 +332,7 @@ pub(super) fn cargo_passthrough_command_with_env(
     materialize_env: Option<std::ffi::OsString>,
 ) -> Result<Command, String> {
     let target_arch = configured_arch(ctx, opts.arch);
+    let target_backend = configured_target_backend(ctx, opts.target_backend)?;
     let materialization = prepare_materialization_with_env(
         ctx,
         opts.materialize_cubin,
@@ -298,8 +348,15 @@ pub(super) fn cargo_passthrough_command_with_env(
         opts,
         owner_filter.as_deref(),
         target_arch,
+        &target_backend,
         &materialization,
     );
+    // Device crates (cuda-device) gate hardware-dependent constants such as
+    // WAVE_SIZE on this cfg; it must appear on every MACA device build.
+    let mut device_cfgs = opts.device_cfgs.to_vec();
+    if target_backend == "maca" {
+        device_cfgs.push("cuda_oxide_target_maca".to_string());
+    }
     let policy = cargo_subcommand.codegen_profile(opts.debug_assertions);
     let mut cmd = Command::new("cargo");
     cmd.arg(cargo_subcommand.as_str());
@@ -325,7 +382,7 @@ pub(super) fn cargo_passthrough_command_with_env(
         opts.unchecked_indexing,
         opts.device_debug,
     );
-    apply_codegen_configuration(&mut cmd, ctx, policy, opts.device_cfgs, &fingerprint)?;
+    apply_codegen_configuration(&mut cmd, ctx, policy, &device_cfgs, &fingerprint)?;
 
     if let Some(cargo_target_dir) = opts.cargo_target_dir {
         cmd.env("CARGO_TARGET_DIR", cargo_target_dir);
@@ -334,6 +391,7 @@ pub(super) fn cargo_passthrough_command_with_env(
         cmd.env(DEVICE_CODEGEN_CRATE_ENV, owner_filter);
     }
     apply_output_mode(&mut cmd, opts.emit_nvvm_ir, target_arch, &materialization);
+    apply_target_backend(&mut cmd, &target_backend);
     Ok(cmd)
 }
 

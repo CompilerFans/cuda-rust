@@ -37,8 +37,8 @@
 //! Grid             this_grid()                grid::sync()             cooperative launch only
 //! Cluster          this_cluster()             cluster::cluster_sync()  sm_90+
 //! ThreadBlock      this_thread_block()        thread::sync_threads()
-//!   WarpTile<32>     block.tiled_partition()  ballot/shfl/match        full warp
-//!   WarpTile<N<32>>  block.tiled_partition()  warp::sync_mask          sub-warp tile
+//!   WarpTile<WAVE_SIZE>     block.tiled_partition()  ballot/shfl/match    full wave
+//!   WarpTile<N<WAVE_SIZE>>  block.tiled_partition()  warp::sync_mask      sub-wave tile
 //!   CoalescedThreads coalesced_threads()      warp::sync_mask          runtime active mask
 //! ```
 //!
@@ -49,7 +49,7 @@
 //! and `block_scan`, generic over a [`ReduceOp`](ops::ReduceOp) trait
 //! with concrete impls for `Sum`/`Min`/`Max` (`u32`/`i32`/`f32`/`u64`/`i64`)
 //! and `BitAnd`/`BitOr`/`BitXor` (`u32`/`u64`). Block-scoped variants
-//! take a `*mut SharedArray<T, NUM_WARPS>` for scratch and obey the
+//! take a `*mut SharedArray<T, NUM_WAVES>` for scratch and obey the
 //! standard "block-sync between back-to-back uses of the same scratch"
 //! contract documented on each function.
 //!
@@ -76,7 +76,7 @@
 //! let m_h2 = tile.ballot(tag == h2);  // mask bits are tile-relative: 0..15
 //! ```
 
-use crate::{cluster, grid, shared::SharedArray, thread, warp};
+use crate::{WaveMask, cluster, grid, shared::SharedArray, thread, warp};
 
 // =============================================================================
 // Traits
@@ -115,7 +115,7 @@ pub trait WarpCollective: ThreadGroup {
     /// Bitmask: bit `k` (within this group) set iff lane `k`'s `predicate` is true.
     ///
     /// PTX `vote.sync.ballot.b32` with the group's participation mask.
-    fn ballot(&self, predicate: bool) -> u32;
+    fn ballot(&self, predicate: bool) -> crate::WaveMask;
 
     /// True iff every lane in this group has `predicate == true`.
     ///
@@ -215,23 +215,23 @@ pub trait WarpCollective: ThreadGroup {
     /// PTX `match.any.sync.b32` (sm_70+). Raw hardware lane bits are
     /// translated into this group's rank space before being returned.
     /// Use [`ThreadGroup::thread_rank`] to interpret these bits. For physical
-    /// warp-lane masks, call [`crate::warp::match_any_sync`] directly.
-    fn match_any(&self, value: u32) -> u32;
+    /// wave-lane masks, call [`crate::warp::match_any_sync`] directly.
+    fn match_any(&self, value: u32) -> crate::WaveMask;
 
     /// 64-bit value variant of [`match_any`](Self::match_any).
     ///
     /// PTX `match.any.sync.b64` (sm_70+).
-    fn match_any_i64(&self, value: u64) -> u32;
+    fn match_any_i64(&self, value: u64) -> WaveMask;
 
     /// Group-relative mask of all members if every lane in the group has
     /// the same `value`, else 0.
     ///
     /// PTX `match.all.sync.b32` (sm_70+). Recover the all-match predicate
     /// as `result != 0`.
-    fn match_all(&self, value: u32) -> u32;
+    fn match_all(&self, value: u32) -> WaveMask;
 
     /// 64-bit value variant of [`match_all`](Self::match_all).
-    fn match_all_i64(&self, value: u64) -> u32;
+    fn match_all_i64(&self, value: u64) -> WaveMask;
 }
 
 // =============================================================================
@@ -391,8 +391,9 @@ pub fn this_thread_block() -> ThreadBlock {
 impl ThreadBlock {
     /// Partition this block into tiles of `N` lanes.
     ///
-    /// `N` must be a power of two in `1..=32`. For `N == 32` the result
-    /// is a full-warp tile; for smaller `N` it's a sub-warp tile whose
+    /// `N` must be a power of two in `1..=64`. For `N == 64` the result
+    /// is a full-wave tile (64 lanes on MACA, where the hardware wave is
+    /// wider than an NVIDIA warp); for smaller `N` it's a sub-wave tile whose
     /// participation mask is computed at runtime from this lane's
     /// `lane_id()`.
     ///
@@ -407,8 +408,8 @@ impl ThreadBlock {
     pub fn tiled_partition<const N: u32>(self) -> WarpTile<N> {
         const {
             assert!(
-                N == 1 || N == 2 || N == 4 || N == 8 || N == 16 || N == 32,
-                "WarpTile size must be 1, 2, 4, 8, 16, or 32",
+                N == 1 || N == 2 || N == 4 || N == 8 || N == 16 || N == 32 || N == 64,
+                "WarpTile size must be 1, 2, 4, 8, 16, 32, or 64",
             );
         }
         WarpTile { _priv: () }
@@ -460,13 +461,13 @@ pub struct WarpTile<const N: u32> {
 impl<const N: u32> WarpTile<N> {
     /// Participation mask for this thread's tile.
     #[inline(always)]
-    fn mask(&self) -> u32 {
-        if N == 32 {
-            u32::MAX
+    fn mask(&self) -> crate::WaveMask {
+        if N == 64 {
+            crate::WaveMask::MAX
         } else {
             let lane = warp::lane_id();
             let tile_idx = lane / N;
-            ((1u32 << N) - 1) << (tile_idx * N)
+            ((1u64 << N) - 1) << (tile_idx * N)
         }
     }
 
@@ -478,7 +479,11 @@ impl<const N: u32> WarpTile<N> {
 
     #[inline(always)]
     fn xor_operand_or_self(&self, lane_mask: u32) -> u32 {
-        if N == 32 || (self.thread_rank() ^ (lane_mask & 31)) < N {
+        // Only a full wave may skip the tile-boundary check: on MACA a
+        // 32-lane tile is half of a 64-lane wave, so `N == 32` is not "full".
+        // Offsets are wave-relative, so they use log2(WAVE_SIZE) bits, not 5.
+        let offset = lane_mask & (crate::WAVE_SIZE - 1);
+        if N == crate::WAVE_SIZE || (self.thread_rank() ^ offset) < N {
             lane_mask
         } else {
             0
@@ -487,7 +492,7 @@ impl<const N: u32> WarpTile<N> {
 
     #[inline(always)]
     fn down_operand_or_self(&self, delta: u32) -> u32 {
-        if N == 32 || (delta & 31) < N - self.thread_rank() {
+        if N == crate::WAVE_SIZE || (delta & (crate::WAVE_SIZE - 1)) < N - self.thread_rank() {
             delta
         } else {
             0
@@ -496,7 +501,7 @@ impl<const N: u32> WarpTile<N> {
 
     #[inline(always)]
     fn up_operand_or_self(&self, delta: u32) -> u32 {
-        if N == 32 || (delta & 31) <= self.thread_rank() {
+        if N == crate::WAVE_SIZE || (delta & (crate::WAVE_SIZE - 1)) <= self.thread_rank() {
             delta
         } else {
             0
@@ -517,8 +522,8 @@ impl<const N: u32> ThreadGroup for WarpTile<N> {
 
     #[inline(always)]
     fn sync(&self) {
-        if N == 32 {
-            warp::sync_mask(u32::MAX);
+        if N == 64 {
+            warp::sync_mask(crate::WaveMask::MAX);
         } else {
             warp::sync_mask(self.mask());
         }
@@ -527,12 +532,12 @@ impl<const N: u32> ThreadGroup for WarpTile<N> {
 
 impl<const N: u32> WarpCollective for WarpTile<N> {
     #[inline(always)]
-    fn ballot(&self, predicate: bool) -> u32 {
+    fn ballot(&self, predicate: bool) -> crate::WaveMask {
         let raw = warp::ballot_sync(self.mask(), predicate);
-        if N == 32 {
+        if N == 64 {
             raw
         } else {
-            (raw >> self.tile_base_lane()) & ((1u32 << N) - 1)
+            (raw >> self.tile_base_lane()) & ((1u64 << N) - 1)
         }
     }
 
@@ -610,9 +615,9 @@ impl<const N: u32> WarpCollective for WarpTile<N> {
     }
 
     #[inline(always)]
-    fn match_any(&self, value: u32) -> u32 {
+    fn match_any(&self, value: u32) -> crate::WaveMask {
         let raw = warp::match_any_sync(self.mask(), value);
-        if N == 32 {
+        if N == crate::WAVE_SIZE {
             raw
         } else {
             raw >> self.tile_base_lane()
@@ -620,9 +625,9 @@ impl<const N: u32> WarpCollective for WarpTile<N> {
     }
 
     #[inline(always)]
-    fn match_any_i64(&self, value: u64) -> u32 {
+    fn match_any_i64(&self, value: u64) -> crate::WaveMask {
         let raw = warp::match_any_i64_sync(self.mask(), value);
-        if N == 32 {
+        if N == crate::WAVE_SIZE {
             raw
         } else {
             raw >> self.tile_base_lane()
@@ -630,9 +635,9 @@ impl<const N: u32> WarpCollective for WarpTile<N> {
     }
 
     #[inline(always)]
-    fn match_all(&self, value: u32) -> u32 {
+    fn match_all(&self, value: u32) -> crate::WaveMask {
         let raw = warp::match_all_sync(self.mask(), value);
-        if N == 32 {
+        if N == crate::WAVE_SIZE {
             raw
         } else {
             raw >> self.tile_base_lane()
@@ -640,9 +645,9 @@ impl<const N: u32> WarpCollective for WarpTile<N> {
     }
 
     #[inline(always)]
-    fn match_all_i64(&self, value: u64) -> u32 {
+    fn match_all_i64(&self, value: u64) -> crate::WaveMask {
         let raw = warp::match_all_i64_sync(self.mask(), value);
-        if N == 32 {
+        if N == crate::WAVE_SIZE {
             raw
         } else {
             raw >> self.tile_base_lane()
@@ -663,7 +668,7 @@ impl<const N: u32> WarpCollective for WarpTile<N> {
 /// For straight-line full-warp code, use [`WarpTile<32>`] instead.
 #[derive(Copy, Clone, Debug)]
 pub struct CoalescedThreads {
-    mask: u32,
+    mask: crate::WaveMask,
 }
 
 /// Capture the currently active lanes as a [`CoalescedThreads`] group.
@@ -677,26 +682,30 @@ pub fn coalesced_threads() -> CoalescedThreads {
 impl CoalescedThreads {
     /// The captured participation mask.
     #[inline(always)]
-    pub fn raw_mask(&self) -> u32 {
+    pub fn raw_mask(&self) -> crate::WaveMask {
         self.mask
     }
 
-    /// Pack an absolute warp-lane mask into group-relative rank positions.
+    /// Pack an absolute wave-lane mask into group-relative rank positions.
+    ///
+    /// Both the input and the result are [`crate::WaveMask`]s so a full
+    /// 64-lane MACA wave survives the round trip; on NVIDIA only the low
+    /// 32 bits are populated.
     #[inline(always)]
-    fn pack_lanes(&self, lane_mask: u32) -> u32 {
-        if self.mask == u32::MAX {
+    fn pack_lanes(&self, lane_mask: crate::WaveMask) -> crate::WaveMask {
+        if self.mask == crate::WaveMask::MAX {
             return lane_mask;
         }
 
         let mut members = self.mask;
         let mut member_rank = 0u32;
-        let mut packed = 0u32;
+        let mut packed: crate::WaveMask = 0;
 
         while members != 0 {
             let member_lane = members.trailing_zeros();
 
-            if lane_mask & (1u32 << member_lane) != 0 {
-                packed |= 1u32 << member_rank;
+            if lane_mask & ((1 as crate::WaveMask) << member_lane) != 0 {
+                packed |= (1 as crate::WaveMask) << member_rank;
             }
 
             members &= members - 1;
@@ -725,8 +734,9 @@ impl CoalescedThreads {
 
     #[inline(always)]
     fn xor_operand_or_self(&self, lane_mask: u32) -> u32 {
-        let source = warp::lane_id() ^ (lane_mask & 31);
-        if self.mask & (1u32 << source) != 0 {
+        // XOR offsets are wave-relative: log2(WAVE_SIZE) bits, not 5.
+        let source = warp::lane_id() ^ (lane_mask & (crate::WAVE_SIZE - 1));
+        if self.mask & (1u64 << source) != 0 {
             lane_mask
         } else {
             0
@@ -736,8 +746,8 @@ impl CoalescedThreads {
     #[inline(always)]
     fn down_operand_or_self(&self, delta: u32) -> u32 {
         let lane = warp::lane_id();
-        let offset = delta & 31;
-        if offset <= 31 - lane && self.mask & (1u32 << (lane + offset)) != 0 {
+        let offset = delta & (crate::WAVE_SIZE - 1);
+        if offset <= (crate::WAVE_SIZE - 1) - lane && self.mask & (1u64 << (lane + offset)) != 0 {
             delta
         } else {
             0
@@ -747,8 +757,8 @@ impl CoalescedThreads {
     #[inline(always)]
     fn up_operand_or_self(&self, delta: u32) -> u32 {
         let lane = warp::lane_id();
-        let offset = delta & 31;
-        if offset <= lane && self.mask & (1u32 << (lane - offset)) != 0 {
+        let offset = delta & (crate::WAVE_SIZE - 1);
+        if offset <= lane && self.mask & (1u64 << (lane - offset)) != 0 {
             delta
         } else {
             0
@@ -765,7 +775,7 @@ impl ThreadGroup for CoalescedThreads {
     #[inline(always)]
     fn thread_rank(&self) -> u32 {
         let lane = warp::lane_id();
-        let lower = self.mask & ((1u32 << lane) - 1);
+        let lower = self.mask & ((1u64 << lane) - 1);
         lower.count_ones()
     }
 
@@ -777,7 +787,7 @@ impl ThreadGroup for CoalescedThreads {
 
 impl WarpCollective for CoalescedThreads {
     #[inline(always)]
-    fn ballot(&self, predicate: bool) -> u32 {
+    fn ballot(&self, predicate: bool) -> crate::WaveMask {
         self.pack_lanes(warp::ballot_sync(self.mask, predicate))
     }
 
@@ -863,22 +873,22 @@ impl WarpCollective for CoalescedThreads {
     }
 
     #[inline(always)]
-    fn match_any(&self, value: u32) -> u32 {
+    fn match_any(&self, value: u32) -> crate::WaveMask {
         self.pack_lanes(warp::match_any_sync(self.mask, value))
     }
 
     #[inline(always)]
-    fn match_any_i64(&self, value: u64) -> u32 {
+    fn match_any_i64(&self, value: u64) -> crate::WaveMask {
         self.pack_lanes(warp::match_any_i64_sync(self.mask, value))
     }
 
     #[inline(always)]
-    fn match_all(&self, value: u32) -> u32 {
+    fn match_all(&self, value: u32) -> crate::WaveMask {
         self.pack_lanes(warp::match_all_sync(self.mask, value))
     }
 
     #[inline(always)]
-    fn match_all_i64(&self, value: u64) -> u32 {
+    fn match_all_i64(&self, value: u64) -> crate::WaveMask {
         self.pack_lanes(warp::match_all_i64_sync(self.mask, value))
     }
 }
@@ -914,12 +924,14 @@ pub mod ops {
         /// Other operation/type pairs use the shuffle implementation.
         const HAS_FULL_WARP_FORM: bool = false;
 
-        /// Reduce the participating warp. Called only when `HAS_FULL_WARP_FORM`
-        /// is true and the tile contains all 32 lanes. An implementation that
-        /// sets `HAS_FULL_WARP_FORM` must override it: this default returns
-        /// `value` unreduced.
+        /// Reduce the participating 32-lane warp. Called only when
+        /// `HAS_FULL_WARP_FORM` is true and the tile contains all 32 lanes
+        /// (the `redux.sync` form does not exist for 64-lane MACA waves, which
+        /// take the butterfly path instead). An implementation that sets
+        /// `HAS_FULL_WARP_FORM` must override it: this default returns `value`
+        /// unreduced.
         #[inline(always)]
-        fn reduce_full_warp(_mask: u32, value: T) -> T {
+        fn reduce_full_warp(_mask: crate::WaveMask, value: T) -> T {
             value
         }
     }
@@ -933,7 +945,7 @@ pub mod ops {
             // and fall back to the shuffle butterfly when the resolved target
             // floor is below sm_80.
             #[inline(always)]
-            fn reduce_full_warp($mask: u32, $value: $ty) -> $ty {
+            fn reduce_full_warp($mask: crate::WaveMask, $value: $ty) -> $ty {
                 if crate::warp::__target_has_integer_redux_sync() {
                     return $call;
                 }
@@ -1291,27 +1303,30 @@ impl WarpShuffle for i64 {
 /// the butterfly converges all lanes onto the same answer, which is the
 /// usual ergonomic shape and matches CUB's `WarpReduce`.
 ///
-/// # Performance: integers on `sm_80`+ have a one-instruction form
+/// # Performance: 32-lane integer warps on `sm_80`+ have a one-instruction form
 ///
-/// This is generic over `T`, so a full warp always costs five exchanges plus
-/// five combines; each exchange is one `shfl.sync` for 32-bit types and two
-/// for `u64`/`i64`. For **32-bit integer** reductions on Ampere and newer,
-/// [`crate::warp::redux_sync_add`] and its `min`/`max`/`and`/`or`/`xor`
-/// siblings do the whole reduction in a single `redux.sync` instruction.
-/// Measured on an A10G (`sm_86`) over 1M threads reducing 64 times each:
-/// 159.4 µs per launch here against 33.6 µs for `redux.sync`, **4.74x**, with
-/// bit-identical results. That is the primitive in isolation — a kernel that
-/// reduces once after a memory-bound pass will see far less.
+/// This is generic over `T`, so a full wave always costs `log2(N)` exchanges
+/// plus combines — five for a 32-lane NVIDIA warp, six for a 64-lane MACA
+/// wave; each exchange is one `shfl.sync` for 32-bit types and two for
+/// `u64`/`i64`. For **32-bit integer** reductions over a full 32-lane warp on
+/// Ampere and newer, [`crate::warp::redux_sync_add`] and its
+/// `min`/`max`/`and`/`or`/`xor` siblings do the whole reduction in a single
+/// `redux.sync` instruction. Measured on an A10G (`sm_86`) over 1M threads
+/// reducing 64 times each: 159.4 µs per launch here against 33.6 µs for
+/// `redux.sync`, **4.74x**, with bit-identical results. That is the primitive
+/// in isolation — a kernel that reduces once after a memory-bound pass will
+/// see far less.
 ///
 /// Full-warp integer reductions use `redux.sync` when the target floor is
-/// `sm_80` or newer. Floats, smaller tiles and lower floors use shuffles.
+/// `sm_80` or newer. Floats, smaller tiles, 64-lane waves and lower floors use
+/// shuffles.
 ///
 /// `CUDA_OXIDE_TARGET` sets the floor. An advisory `CUDA_OXIDE_DEVICE_ARCH`
 /// can lower the default `sm_80` floor, but cannot raise it: incompatible
 /// kernels may target another architecture. The build script and backend
 /// share this rule. Use `--arch sm_75` to select the shuffle implementation.
 ///
-/// `N` is the tile size (1, 2, 4, 8, 16, or 32) — already validated by
+/// `N` is the tile size (1, 2, 4, 8, 16, 32, or 64) — already validated by
 /// [`ThreadBlock::tiled_partition`] at construction time.
 ///
 /// # Convergence
@@ -1327,7 +1342,7 @@ impl WarpShuffle for i64 {
 /// ```rust,ignore
 /// use cuda_device::cooperative_groups::{this_thread_block, warp_reduce, ops::Sum};
 ///
-/// let warp = this_thread_block().tiled_partition::<32>();
+/// let warp = this_thread_block().tiled_partition::<64>();
 /// let total: u32 = warp_reduce::<u32, Sum, _>(&warp, my_value);
 /// // every lane now holds the warp-wide sum
 /// ```
@@ -1357,17 +1372,16 @@ where
 ///
 /// Implemented as a `log2(N)`-step Kogge-Stone scan: at step `delta` each
 /// lane reads the value from rank `(my_rank - delta)` via `shfl.sync.up`,
-/// then combines if `my_rank >= delta`. The wrapper replaces a cross-tile
-/// source with the calling lane, so sub-warp tiles scan independently on
-/// `sm_70` and newer. Older targets also require all active lanes to use the
-/// same member mask.
+/// then combines if `my_rank >= delta`. The tile's participation mask
+/// keeps cross-tile pulls quiet (out-of-mask source ⇒ "own value"), so
+/// for `N < 64` two tiles in the same wave scan independently.
 ///
-/// `N` is the tile size (1, 2, 4, 8, 16, or 32).
+/// `N` is the tile size (1, 2, 4, 8, 16, 32, or 64).
 ///
 /// # Example
 ///
 /// ```rust,ignore
-/// let warp = this_thread_block().tiled_partition::<32>();
+/// let warp = this_thread_block().tiled_partition::<64>();
 /// let prefix: u32 = warp_scan::<u32, Sum, _>(&warp, 1u32);
 /// // lane k now holds k + 1 (inclusive prefix of all-ones)
 /// ```
@@ -1419,7 +1433,7 @@ impl ThreadGroup for ContiguousWarpPrefix {
 
 impl WarpCollective for ContiguousWarpPrefix {
     #[inline(always)]
-    fn ballot(&self, predicate: bool) -> u32 {
+    fn ballot(&self, predicate: bool) -> crate::WaveMask {
         self.0.ballot(predicate)
     }
 
@@ -1494,32 +1508,33 @@ impl WarpCollective for ContiguousWarpPrefix {
     }
 
     #[inline(always)]
-    fn match_any(&self, value: u32) -> u32 {
+    fn match_any(&self, value: u32) -> crate::WaveMask {
         self.0.match_any(value)
     }
 
     #[inline(always)]
-    fn match_any_i64(&self, value: u64) -> u32 {
+    fn match_any_i64(&self, value: u64) -> crate::WaveMask {
         self.0.match_any_i64(value)
     }
 
     #[inline(always)]
-    fn match_all(&self, value: u32) -> u32 {
+    fn match_all(&self, value: u32) -> crate::WaveMask {
         self.0.match_all(value)
     }
 
     #[inline(always)]
-    fn match_all_i64(&self, value: u64) -> u32 {
+    fn match_all_i64(&self, value: u64) -> crate::WaveMask {
         self.0.match_all_i64(value)
     }
 }
 
-/// Inclusive scan across the contiguous low-lane prefix of a physical warp.
+/// Inclusive scan across the contiguous low-lane prefix of a physical wave.
 ///
-/// `live` is the number of participating lanes and must be in `1..=31`;
-/// the full 32-lane case uses the regular [`warp_scan`] fast path instead.
-/// Unlike [`warp_scan`], this helper carries a runtime member mask so the
-/// final partial warp of a thread block does not name nonexistent lanes.
+/// `live` is the number of participating lanes and must be in
+/// `1..WAVE_SIZE`; the full-wave case uses the regular [`warp_scan`] fast
+/// path instead. Unlike [`warp_scan`], this helper carries a runtime member
+/// mask so the final partial wave of a thread block does not name
+/// nonexistent lanes.
 ///
 /// This is intentionally private and specific to a contiguous prefix:
 /// physical lane IDs and group ranks are identical only for that shape.
@@ -1529,9 +1544,12 @@ where
     T: WarpShuffle,
     Op: ops::ReduceOp<T>,
 {
-    let group = ContiguousWarpPrefix(CoalescedThreads {
-        mask: (1u32 << live) - 1,
-    });
+    let members: crate::WaveMask = if live >= crate::WAVE_SIZE {
+        crate::WaveMask::MAX
+    } else {
+        ((1 as crate::WaveMask) << live) - 1
+    };
+    let group = ContiguousWarpPrefix(CoalescedThreads { mask: members });
 
     let mut acc = value;
     let rank = group.thread_rank();
@@ -1552,23 +1570,23 @@ where
 ///
 /// Three-phase shape (the same shape CUB and cuCollections use):
 ///
-/// 1. Each full warp reduces via [`warp_reduce`]. A partial final warp
-///    scans only its live contiguous lane prefix to obtain its warp total.
-/// 2. Full warps publish from lane 0; a partial final warp publishes from
-///    its last live lane. Each total is written to `smem[warp_id]`, then
+/// 1. Each full wave reduces via [`warp_reduce`]. A partial final wave
+///    scans only its live contiguous lane prefix to obtain its wave total.
+/// 2. Full waves publish from lane 0; a partial final wave publishes from
+///    its last live lane. Each total is written to `smem[wave_id]`, then
 ///    `block.sync()`.
-/// 3. The first warp loads the per-warp totals (filling unused slots with
+/// 3. The first wave loads the per-wave totals (filling unused slots with
 ///    `Op::identity()`), warp-reduces them, and lane 0 writes the
 ///    block-wide result back to `smem[0]`. After a second `block.sync()`
 ///    every thread reads `smem[0]`.
 ///
-/// `NUM_WARPS` is the shared-memory capacity in warp totals. It must be at
-/// least `ceil(block_threads / 32)` for the launched block. Extra capacity is
-/// allowed and is not read. The compile-time check restricts the capacity to
-/// `1..=32`, while the runtime check rejects launches whose block needs more
-/// warp-total slots than the supplied [`SharedArray`].
+/// `NUM_WAVES` is the shared-memory capacity in wave totals. It must be at
+/// least `ceil(block_threads / WAVE_SIZE)` for the launched block. Extra
+/// capacity is allowed and is not read. The compile-time check restricts the
+/// capacity to `1..=32`, while the runtime check rejects launches whose block
+/// needs more wave-total slots than the supplied [`SharedArray`].
 ///
-/// Partial final warps are supported: full warps keep the butterfly fast
+/// Partial final waves are supported: full waves keep the butterfly fast
 /// path, while a partial tail uses only its contiguous live-lane prefix.
 ///
 /// # Smem reuse
@@ -1597,8 +1615,8 @@ where
 ///
 /// #[kernel]
 /// pub fn my_kernel(...) {
-///     // 8 = 256 / 32 warps per 256-thread block
-///     static mut SMEM: SharedArray<u32, 8> = SharedArray::UNINIT;
+///     // 4 = 256 / 64 waves per 256-thread block
+///     static mut SMEM: SharedArray<u32, 4> = SharedArray::UNINIT;
 ///     let block = this_thread_block();
 ///     // SAFETY: all block threads use this scratch, with no other accesses.
 ///     let total = unsafe { block_reduce::<u32, Sum, _>(&block, my_value, &raw mut SMEM) };
@@ -1606,10 +1624,10 @@ where
 /// }
 /// ```
 #[inline(always)]
-pub unsafe fn block_reduce<T, Op, const NUM_WARPS: usize>(
+pub unsafe fn block_reduce<T, Op, const NUM_WAVES: usize>(
     block: &ThreadBlock,
     value: T,
-    smem: *mut SharedArray<T, NUM_WARPS>,
+    smem: *mut SharedArray<T, NUM_WAVES>,
 ) -> T
 where
     T: WarpShuffle,
@@ -1617,52 +1635,56 @@ where
 {
     const {
         assert!(
-            NUM_WARPS > 0 && NUM_WARPS <= 32,
-            "block_reduce requires 1..=32 warps of shared-memory capacity",
+            NUM_WAVES > 0 && NUM_WAVES <= 32,
+            "block_reduce requires 1..=32 wave-total slots of shared-memory capacity",
         );
     }
 
     let block_threads = threads_per_block();
-    let runtime_warps = block_threads.div_ceil(32);
-    crate::gpu_assert!(runtime_warps as usize <= NUM_WARPS);
+    let runtime_waves = block_threads.div_ceil(crate::WAVE_SIZE);
+    crate::gpu_assert!(runtime_waves as usize <= NUM_WAVES);
 
     // SAFETY: the caller provides the block's shared allocation. Capacity was
     // checked above; one lane publishes each slot and barriers separate phases.
     let smem = unsafe { SharedArray::as_raw_mut_ptr(smem) };
 
     let lane = warp::lane_id();
-    let warp_id = warp::block_linear_warp_id_here();
+    let wave_id = warp::block_linear_warp_id_here();
 
-    let remaining = block_threads - warp_id * 32;
-    let live = if remaining < 32 { remaining } else { 32 };
+    let remaining = block_threads - wave_id * crate::WAVE_SIZE;
+    let live = if remaining < crate::WAVE_SIZE {
+        remaining
+    } else {
+        crate::WAVE_SIZE
+    };
 
-    if live == 32 {
-        // This branch is reached only by a complete physical warp, so a
-        // full WarpTile<32> is valid even when the enclosing block has a
-        // partial final warp.
-        let warp = WarpTile::<32> { _priv: () };
-        let warp_total = warp_reduce::<T, Op, 32>(&warp, value);
+    if live == crate::WAVE_SIZE {
+        // This branch is reached only by a complete physical wave, so a
+        // full WarpTile is valid even when the enclosing block has a
+        // partial final wave.
+        let wave = WarpTile::<{ crate::WAVE_SIZE }> { _priv: () };
+        let wave_total = warp_reduce::<T, Op, { crate::WAVE_SIZE }>(&wave, value);
         if lane == 0 {
-            unsafe { smem.add(warp_id as usize).write(warp_total) };
+            unsafe { smem.add(wave_id as usize).write(wave_total) };
         }
     } else {
-        let warp_prefix = scan_contiguous_warp_prefix::<T, Op>(value, live);
+        let wave_prefix = scan_contiguous_warp_prefix::<T, Op>(value, live);
         if lane + 1 == live {
-            unsafe { smem.add(warp_id as usize).write(warp_prefix) };
+            unsafe { smem.add(wave_id as usize).write(wave_prefix) };
         }
     }
     block.sync();
 
-    if runtime_warps > 1 && warp_id == 0 {
-        // runtime_warps > 1 implies block_threads >= 33, therefore warp 0
-        // is necessarily a complete physical warp.
-        let warp = WarpTile::<32> { _priv: () };
-        let v: T = if lane < runtime_warps {
+    if runtime_waves > 1 && wave_id == 0 {
+        // runtime_waves > 1 implies block_threads > WAVE_SIZE, therefore
+        // wave 0 is necessarily a complete physical wave.
+        let wave = WarpTile::<{ crate::WAVE_SIZE }> { _priv: () };
+        let v: T = if lane < runtime_waves {
             unsafe { smem.add(lane as usize).read() }
         } else {
             <Op as ops::ReduceOp<T>>::identity()
         };
-        let block_total = warp_reduce::<T, Op, 32>(&warp, v);
+        let block_total = warp_reduce::<T, Op, { crate::WAVE_SIZE }>(&wave, v);
         if lane == 0 {
             unsafe { smem.write(block_total) };
         }
@@ -1678,18 +1700,18 @@ where
 ///
 /// Three-phase shape:
 ///
-/// 1. Each full warp does an inclusive [`warp_scan`]. A partial final warp
+/// 1. Each full wave does an inclusive [`warp_scan`]. A partial final wave
 ///    scans only its live contiguous lane prefix.
-/// 2. The last live lane of each warp writes its warp total (= last value of
-///    its inclusive scan) to `smem[warp_id]`, then `block.sync()`.
-/// 3. Warp 0 inclusive-scans the warp totals, then converts to an
-///    exclusive prefix and writes back to `smem[0..runtime_warps]`. After
+/// 2. The last live lane of each wave writes its wave total (= last value of
+///    its inclusive scan) to `smem[wave_id]`, then `block.sync()`.
+/// 3. Wave 0 inclusive-scans the wave totals, then converts to an
+///    exclusive prefix and writes back to `smem[0..runtime_waves]`. After
 ///    `block.sync()` every thread reads its own warp's exclusive prefix
 ///    and combines it with its intra-warp inclusive value.
 ///
-/// `NUM_WARPS` is the shared-memory capacity in warp totals and must be at
-/// least `ceil(block_threads / 32)` for the launched block. Extra capacity is
-/// allowed and is not read. Partial final warps are supported.
+/// `NUM_WAVES` is the shared-memory capacity in wave totals and must be at
+/// least `ceil(block_threads / WAVE_SIZE)` for the launched block. Extra
+/// capacity is allowed and is not read. Partial final waves are supported.
 ///
 /// Same `SharedArray` reuse contract as [`block_reduce`] — caller must
 /// `block.sync()` before reusing the same smem. Same raw-pointer rationale
@@ -1708,7 +1730,7 @@ where
 ///
 /// #[kernel]
 /// pub fn my_kernel(...) {
-///     static mut SMEM: SharedArray<u32, 8> = SharedArray::UNINIT;
+///     static mut SMEM: SharedArray<u32, 4> = SharedArray::UNINIT;
 ///     let block = this_thread_block();
 ///     // SAFETY: all block threads use this scratch, with no other accesses.
 ///     let prefix = unsafe { block_scan::<u32, Sum, _>(&block, 1u32, &raw mut SMEM) };
@@ -1716,10 +1738,10 @@ where
 /// }
 /// ```
 #[inline(always)]
-pub unsafe fn block_scan<T, Op, const NUM_WARPS: usize>(
+pub unsafe fn block_scan<T, Op, const NUM_WAVES: usize>(
     block: &ThreadBlock,
     value: T,
-    smem: *mut SharedArray<T, NUM_WARPS>,
+    smem: *mut SharedArray<T, NUM_WAVES>,
 ) -> T
 where
     T: WarpShuffle,
@@ -1727,74 +1749,76 @@ where
 {
     const {
         assert!(
-            NUM_WARPS > 0 && NUM_WARPS <= 32,
-            "block_scan requires 1..=32 warps of shared-memory capacity",
+            NUM_WAVES > 0 && NUM_WAVES <= 32,
+            "block_scan requires 1..=32 wave-total slots of shared-memory capacity",
         );
     }
 
     let block_threads = threads_per_block();
-    let runtime_warps = block_threads.div_ceil(32);
-    crate::gpu_assert!(runtime_warps as usize <= NUM_WARPS);
+    let runtime_waves = block_threads.div_ceil(crate::WAVE_SIZE);
+    crate::gpu_assert!(runtime_waves as usize <= NUM_WAVES);
 
     let lane = warp::lane_id();
-    let warp_id = warp::block_linear_warp_id_here();
+    let wave_id = warp::block_linear_warp_id_here();
 
-    let remaining = block_threads - warp_id * 32;
-    let live = if remaining < 32 { remaining } else { 32 };
+    let remaining = block_threads - wave_id * crate::WAVE_SIZE;
+    let live = if remaining < crate::WAVE_SIZE {
+        remaining
+    } else {
+        crate::WAVE_SIZE
+    };
 
-    let warp_inclusive = if live == 32 {
-        // Only complete physical warps take this path.
-        let warp = WarpTile::<32> { _priv: () };
-        warp_scan::<T, Op, 32>(&warp, value)
+    let wave_inclusive = if live == crate::WAVE_SIZE {
+        // Only complete physical waves take this path.
+        let wave = WarpTile::<{ crate::WAVE_SIZE }> { _priv: () };
+        warp_scan::<T, Op, { crate::WAVE_SIZE }>(&wave, value)
     } else {
         scan_contiguous_warp_prefix::<T, Op>(value, live)
     };
 
-    // A single warp already has the complete block-wide inclusive scan.
-    // This also avoids invoking a full-warp collective when that sole warp
+    // A single wave already has the complete block-wide inclusive scan.
+    // This also avoids invoking a full-wave collective when that sole wave
     // is partial.
-    if runtime_warps == 1 {
-        return warp_inclusive;
+    if runtime_waves == 1 {
+        return wave_inclusive;
     }
 
-    // SAFETY: capacity was checked above. Every warp publishes exactly one
+    // SAFETY: capacity was checked above. Every wave publishes exactly one
     // initialized total into its own scratch slot before the first barrier.
     let smem = unsafe { SharedArray::as_raw_mut_ptr(smem) };
 
     if lane + 1 == live {
-        unsafe { smem.add(warp_id as usize).write(warp_inclusive) };
+        unsafe { smem.add(wave_id as usize).write(wave_inclusive) };
     }
     block.sync();
 
-    if warp_id == 0 {
-        // Reaching the cross-warp phase implies runtime_warps > 1, so the
-        // first physical warp is complete.
-        let warp = WarpTile::<32> { _priv: () };
-        let v: T = if lane < runtime_warps {
+    if wave_id == 0 {
+        // Reaching the cross-wave phase implies runtime_waves > 1, so the
+        // first physical wave is complete.
+        let wave = WarpTile::<{ crate::WAVE_SIZE }> { _priv: () };
+        let v: T = if lane < runtime_waves {
             unsafe { smem.add(lane as usize).read() }
         } else {
             <Op as ops::ReduceOp<T>>::identity()
         };
-        let inclusive = warp_scan::<T, Op, 32>(&warp, v);
-
+        let inclusive = warp_scan::<T, Op, { crate::WAVE_SIZE }>(&wave, v);
         // Inclusive -> exclusive: shift right by one lane and force
         // identity at lane 0. shfl_up at lane 0 returns own value, so
         // explicit branch is needed.
-        let shifted = T::shfl_up_via(&warp, inclusive, 1);
+        let shifted = T::shfl_up_via(&wave, inclusive, 1);
         let exclusive = if lane == 0 {
             <Op as ops::ReduceOp<T>>::identity()
         } else {
             shifted
         };
-
-        if lane < runtime_warps {
+        if lane < runtime_waves {
             unsafe { smem.add(lane as usize).write(exclusive) };
         }
     }
     block.sync();
 
-    let prefix: T = unsafe { smem.add(warp_id as usize).read() };
-    Op::combine(prefix, warp_inclusive)
+    let prefix: T = unsafe { smem.add(wave_id as usize).read() };
+    Op::combine(prefix, wave_inclusive)
 }
 
 #[cfg(test)]
@@ -1805,7 +1829,7 @@ mod tests {
     #[test]
     fn pack_lanes_uses_group_relative_bit_positions() {
         let cases = [
-            (0, u32::MAX, 0),
+            (0, crate::WaveMask::MAX, 0),
             (0x8000_0000, 0x8000_0000, 1),
             (0x8000_0000, 0x7FFF_FFFF, 0),
             (0x8010_0089, 0x7FEF_FF76, 0),
@@ -1813,8 +1837,8 @@ mod tests {
             (0x5555_5555, 0x4444_4444, 0x0000_AAAA),
             (0x8010_0089, 0x8010_0008, 0x0000_001A),
             (0x8000_0001, 0x8000_0000, 0x0000_0002),
-            (u32::MAX, 0xA5A5_5A5A, 0xA5A5_5A5A),
-            (u32::MAX, 0, 0),
+            (crate::WaveMask::MAX, 0xA5A5_5A5A, 0xA5A5_5A5A),
+            (crate::WaveMask::MAX, 0, 0),
         ];
 
         for (group_mask, lane_mask, expected) in cases {
@@ -1872,6 +1896,9 @@ mod tests {
     /// is false, and must not be mistaken for a reduction.
     #[test]
     fn the_default_hook_is_the_identity_on_its_input() {
-        assert_eq!(<Sum as ReduceOp<f32>>::reduce_full_warp(u32::MAX, 3.5), 3.5);
+        assert_eq!(
+            <Sum as ReduceOp<f32>>::reduce_full_warp(crate::WaveMask::MAX, 3.5),
+            3.5
+        );
     }
 }

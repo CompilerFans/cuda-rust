@@ -37,12 +37,12 @@ pub fn register_nvvm_sync_restrict_pack(
     }
     register!(
         FenceProxyAsyncGenericAcquireSharedClusterClusterOp,
-        "v1:i0315",
+        "v2:i0315",
         "acquire"
     );
     register!(
         FenceProxyAsyncGenericReleaseSharedCtaClusterOp,
-        "v1:i0314",
+        "v2:i0314",
         "release"
     );
     Ok(())

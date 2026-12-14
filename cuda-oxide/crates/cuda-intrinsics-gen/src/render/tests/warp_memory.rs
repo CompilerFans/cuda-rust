@@ -203,7 +203,7 @@ fn redux_rendering_preserves_mask_first_api_and_source_first_llvm_order() {
     assert!(importer.contains("cuda_device::warp::redux_sync_add"));
     assert!(importer.contains("let (member_mask, last_op)"));
     assert!(importer.contains("let reduction = ReduxSyncAddOp::build(ctx, member_mask, value)"));
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, reduction, \"v1:i0017\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, reduction, \"v2:i0017\")"));
 
     let lowering = render_lowering(&catalog, "test-hash");
     assert!(lowering.contains("impl MirToLlvmConversion for ReduxSyncAddOp"));
@@ -227,12 +227,12 @@ fn redux_rendering_preserves_mask_first_api_and_source_first_llvm_order() {
     );
 
     let raw = render_raw_abi(&catalog, "test-hash").unwrap();
-    let signature = "pub unsafe fn i0017(_arg0: u32, _arg1: u32) -> u32";
+    let signature = "pub unsafe fn i0017(_arg0: u64, _arg1: u32) -> u32";
     let index = raw.find(signature).unwrap();
     assert!(raw[..index].ends_with("#[must_use]\n#[inline(never)]\n"));
-    assert!(raw.contains("pub unsafe fn i0019(_arg0: u32, _arg1: i32) -> i32"));
-    assert!(raw.contains("pub unsafe fn i0024(_arg0: u32, _arg1: u32) -> u32"));
-    assert!(raw.contains("pub unsafe fn i1003(_arg0: u32, _arg1: f32) -> f32"));
+    assert!(raw.contains("pub unsafe fn i0019(_arg0: u64, _arg1: i32) -> i32"));
+    assert!(raw.contains("pub unsafe fn i0024(_arg0: u64, _arg1: u32) -> u32"));
+    assert!(raw.contains("pub unsafe fn i1003(_arg0: u64, _arg1: f32) -> f32"));
     assert!(raw.contains("The executing lane must be named in `mask`"));
 }
 
@@ -253,14 +253,14 @@ fn vote_rendering_keeps_types_selection_pairs_and_raw_only_uni() {
         assert!(dialect.contains(&format!("pub struct {op}")));
         assert!(dialect.contains(&format!("{op}::register(ctx)")));
     }
-    assert!(dialect.contains("requires i32 member mask, i1 predicate, and i1 result"));
-    assert!(dialect.contains("requires i32 member mask, i1 predicate, and i32 result"));
+    assert!(dialect.contains("requires i64 member mask, i1 predicate, and i1 result"));
+    assert!(dialect.contains("requires i64 member mask, i1 predicate, and i64 result"));
 
     let importer = render_importer(&catalog, "test-hash");
     assert!(importer.contains("cuda_device::warp::all_sync"));
     assert!(!importer.contains("cuda_device::warp::uni_sync"));
     assert!(importer.contains("let vote = VoteSyncUniOp::build(ctx, member_mask, predicate)"));
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, vote, \"v1:i0043\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, vote, \"v2:i0043\")"));
 
     let lowering = render_lowering(&catalog, "test-hash");
     assert!(lowering.contains("impl MirToLlvmConversion for VoteSyncUniOp"));
@@ -326,12 +326,12 @@ fn active_mask_and_warp_match_rendering_preserves_backend_and_abi_contracts() {
     assert!(probe.contains("declare { i32, i1 } @llvm.nvvm.match.all.sync.i32p"));
 
     let raw = render_raw_abi(&catalog, "test-hash").unwrap();
-    assert!(raw.contains("pub fn i0044() -> u32"));
-    assert!(!raw.contains("pub unsafe fn i0044() -> u32"));
-    assert!(raw.contains("pub unsafe fn i0045(_arg0: u32, _arg1: u32) -> u32"));
-    assert!(raw.contains("pub unsafe fn i0046(_arg0: u32, _arg1: u64) -> u32"));
-    assert!(raw.contains("pub unsafe fn i0047(_arg0: u32, _arg1: u32) -> u32"));
-    assert!(raw.contains("pub unsafe fn i0048(_arg0: u32, _arg1: u64) -> u32"));
+    assert!(raw.contains("pub fn i0044() -> u64"));
+    assert!(!raw.contains("pub unsafe fn i0044() -> u64"));
+    assert!(raw.contains("pub unsafe fn i0045(_arg0: u64, _arg1: u32) -> u64"));
+    assert!(raw.contains("pub unsafe fn i0046(_arg0: u64, _arg1: u64) -> u64"));
+    assert!(raw.contains("pub unsafe fn i0047(_arg0: u64, _arg1: u32) -> u64"));
+    assert!(raw.contains("pub unsafe fn i0048(_arg0: u64, _arg1: u64) -> u64"));
 }
 
 #[test]
@@ -357,15 +357,15 @@ fn warp_barrier_rendering_preserves_mask_and_void_contracts() {
     assert!(dialect.contains("NOpdsInterface<1>, NResultsInterface<0>"));
     assert!(dialect.contains("vec![member_mask]"));
     assert!(dialect.contains("op.get_num_operands() != 1 || op.get_num_results() != 0"));
-    assert!(dialect.contains("if !is_i32(ctx, op.get_operand(0).get_type(ctx))"));
+    assert!(dialect.contains("if !(is_i64(ctx, op.get_operand(0).get_type(ctx)) || is_i32(ctx, op.get_operand(0).get_type(ctx)))"));
     assert!(dialect.contains("requires exactly one member-mask operand and no results"));
-    assert!(dialect.contains("member mask must be i32"));
+    assert!(dialect.contains("member mask must be i64"));
     assert!(dialect.contains("BarWarpSyncOp::register(ctx)"));
 
     let importer = render_importer(&catalog, "test-hash");
     assert!(importer.contains("cuda_device::warp::sync_mask"));
     assert!(importer.contains("let barrier = BarWarpSyncOp::build(ctx, member_mask)"));
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, barrier, \"v1:i0049\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, barrier, \"v2:i0049\")"));
     assert!(importer.contains("helpers::emit_goto(ctx, *target_idx, barrier"));
 
     let lowering = render_lowering(&catalog, "test-hash");
@@ -383,7 +383,7 @@ fn warp_barrier_rendering_preserves_mask_and_void_contracts() {
     assert!(probe.contains("call void @llvm.nvvm.bar.warp.sync(i32 -1)"));
 
     let raw = render_raw_abi(&catalog, "test-hash").unwrap();
-    assert!(raw.contains("pub unsafe fn i0049(_arg0: u32) -> ()"));
+    assert!(raw.contains("pub unsafe fn i0049(_arg0: u64) -> ()"));
     assert!(raw.contains("On `sm_6x` and earlier"));
     assert!(raw.contains("no lane outside `mask` may be active"));
     assert!(raw.contains("The barrier orders memory accesses among participating lanes"));
@@ -424,9 +424,9 @@ fn warp_shuffle_rendering_owns_all_i32_f32_and_i64_modes() {
         assert!(dialect.contains(&format!("{op}::register(ctx)")));
     }
     assert!(dialect.contains("vec![member_mask, value, lane_or_delta]"));
-    assert!(dialect.contains("requires i32 mask/lane and i32 value/result"));
-    assert!(dialect.contains("requires i32 mask/lane and f32 value/result"));
-    assert!(dialect.contains("requires i32 mask/lane and i64 value/result"));
+    assert!(dialect.contains("requires i64 mask and i32 lane and i32 value/result"));
+    assert!(dialect.contains("requires i64 mask and i32 lane and f32 value/result"));
+    assert!(dialect.contains("requires i64 mask and i32 lane and i64 value/result"));
     assert!(dialect.contains("fn is_i64"));
     assert!(dialect.contains("integer.width() == 64"));
     assert!(dialect.contains("IntegerType::get(ctx, 64, Signedness::Unsigned)"));
@@ -439,16 +439,16 @@ fn warp_shuffle_rendering_owns_all_i32_f32_and_i64_modes() {
             "let shuffle = ShflSyncIdxI32Op::build(ctx, member_mask, value, lane_or_delta)"
         )
     );
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, shuffle, \"v1:i0050\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, shuffle, \"v2:i0050\")"));
     for (name, op, marker) in [
-        ("shuffle_u64_sync", "ShflSyncIdxI64Op", "v1:i0058"),
-        ("shuffle_xor_u64_sync", "ShflSyncBflyI64Op", "v1:i0059"),
-        ("shuffle_down_u64_sync", "ShflSyncDownI64Op", "v1:i0060"),
-        ("shuffle_up_u64_sync", "ShflSyncUpI64Op", "v1:i0061"),
+        ("shuffle_u64_sync", "ShflSyncIdxI64Op", "v2:i0058"),
+        ("shuffle_xor_u64_sync", "ShflSyncBflyI64Op", "v2:i0059"),
+        ("shuffle_down_u64_sync", "ShflSyncDownI64Op", "v2:i0060"),
+        ("shuffle_up_u64_sync", "ShflSyncUpI64Op", "v2:i0061"),
     ] {
         assert!(importer.contains(&format!(
-            "cuda_intrinsics::__cuda_oxide_intrinsic_abi_v1::{}",
-            marker.strip_prefix("v1:").unwrap()
+            "cuda_intrinsics::__cuda_oxide_intrinsic_abi_v2::{}",
+            marker.strip_prefix("v2:").unwrap()
         )));
         assert!(importer.contains(&format!("cuda_device::warp::{name}")));
         assert!(importer.contains(&format!(
@@ -519,11 +519,11 @@ fn warp_shuffle_rendering_owns_all_i32_f32_and_i64_modes() {
     }
 
     let raw = render_raw_abi(&catalog, "test-hash").unwrap();
-    assert!(raw.contains("pub unsafe fn i0050(_arg0: u32, _arg1: u32, _arg2: u32) -> u32"));
-    assert!(raw.contains("pub unsafe fn i0057(_arg0: u32, _arg1: f32, _arg2: u32) -> f32"));
+    assert!(raw.contains("pub unsafe fn i0050(_arg0: u64, _arg1: u32, _arg2: u32) -> u32"));
+    assert!(raw.contains("pub unsafe fn i0057(_arg0: u64, _arg1: f32, _arg2: u32) -> f32"));
     for abi_id in ["i0058", "i0059", "i0060", "i0061"] {
         assert!(raw.contains(&format!(
-            "pub unsafe fn {abi_id}(_arg0: u32, _arg1: u64, _arg2: u32) -> u64"
+            "pub unsafe fn {abi_id}(_arg0: u64, _arg1: u64, _arg2: u32) -> u64"
         )));
     }
     assert!(raw.contains("If the computed source lane is in range"));
@@ -566,7 +566,7 @@ fn sync_rendering_keeps_barrier_and_threadfence_contracts_explicit() {
     assert!(importer.contains("cuda_device::thread::sync_threads"));
     assert!(importer.contains("cuda_device::sync_threads"));
     assert!(importer.contains("Barrier0Op::get_concrete_op_info()"));
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, barrier, \"v1:i0034\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, barrier, \"v2:i0034\")"));
     assert!(importer.contains("helpers::emit_goto(ctx, *target_idx, barrier"));
 
     let lowering = render_lowering(&catalog, "test-hash");
@@ -641,7 +641,7 @@ fn sync_rendering_keeps_barrier_and_threadfence_contracts_explicit() {
         assert!(importer.contains(&format!("cuda_device::fence::{id}")));
         assert!(importer.contains(&format!("cuda_device::{id}")));
         assert!(importer.contains(&format!(
-            "set_generated_intrinsic_marker(ctx, barrier, \"v1:{abi_id}\")"
+            "set_generated_intrinsic_marker(ctx, barrier, \"v2:{abi_id}\")"
         )));
         assert!(lowering.contains(&format!("impl MirToLlvmConversion for {op_type}")));
         assert!(lowering.contains(&format!("\"{llvm_identifier}\"")));
@@ -992,7 +992,7 @@ fn elect_dialect_verifies_its_scalar_shape() {
     let dialect = render_dialect_elect(&catalog, "test-hash");
 
     assert!(dialect.contains("impl Verify for ElectSyncOp"));
-    assert!(dialect.contains("is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32)"));
+    assert!(dialect.contains("is_integer_width(ctx, op.get_operand(0).get_type(ctx), 64)"));
     assert!(dialect.contains("is_integer_width(ctx, op.get_result(0).get_type(ctx), 32)"));
     assert!(dialect.contains("is_integer_width(ctx, op.get_result(1).get_type(ctx), 1)"));
     assert!(!dialect.contains("verifier = \"succ\""));

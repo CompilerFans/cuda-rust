@@ -12,5 +12,6 @@ mod atomics;
 mod carriers;
 mod cluster_and_memory;
 mod inline_ptx;
+mod maca;
 mod matrix;
 mod thread_and_warp;

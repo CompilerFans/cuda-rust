@@ -28,63 +28,63 @@ use pliron::{
 pub fn register_nvvm_sreg_pack(registry: &mut TranslationRegistry) -> Result<(), TranslationError> {
     registry.register_operation::<ReadPtxSregTidXOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.tid.x",
-        marker: "v1:i0001",
+        marker: "v2:i0001",
     })?;
     registry.register_operation::<ReadPtxSregTidYOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.tid.y",
-        marker: "v1:i0005",
+        marker: "v2:i0005",
     })?;
     registry.register_operation::<ReadPtxSregTidZOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.tid.z",
-        marker: "v1:i0009",
+        marker: "v2:i0009",
     })?;
     registry.register_operation::<ReadPtxSregNtidXOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ntid.x",
-        marker: "v1:i0003",
+        marker: "v2:i0003",
     })?;
     registry.register_operation::<ReadPtxSregNtidYOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ntid.y",
-        marker: "v1:i0007",
+        marker: "v2:i0007",
     })?;
     registry.register_operation::<ReadPtxSregNtidZOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ntid.z",
-        marker: "v1:i0011",
+        marker: "v2:i0011",
     })?;
     registry.register_operation::<ReadPtxSregCtaidXOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ctaid.x",
-        marker: "v1:i0002",
+        marker: "v2:i0002",
     })?;
     registry.register_operation::<ReadPtxSregCtaidYOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ctaid.y",
-        marker: "v1:i0006",
+        marker: "v2:i0006",
     })?;
     registry.register_operation::<ReadPtxSregCtaidZOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.ctaid.z",
-        marker: "v1:i0010",
+        marker: "v2:i0010",
     })?;
     registry.register_operation::<ReadPtxSregNctaidXOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.nctaid.x",
-        marker: "v1:i0004",
+        marker: "v2:i0004",
     })?;
     registry.register_operation::<ReadPtxSregNctaidYOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.nctaid.y",
-        marker: "v1:i0008",
+        marker: "v2:i0008",
     })?;
     registry.register_operation::<ReadPtxSregNctaidZOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.nctaid.z",
-        marker: "v1:i0012",
+        marker: "v2:i0012",
     })?;
     registry.register_operation::<ReadPtxSregLaneIdOp>(SregTranslation {
         target: "nvvm.read.ptx.sreg.laneid",
-        marker: "v1:i0016",
+        marker: "v2:i0016",
     })?;
     registry.register_operation::<GridDependencyLaunchDependentsOp>(GridDepControlTranslation {
         action: "launch_dependents",
-        marker: "v1:i0913",
+        marker: "v2:i0913",
     })?;
     registry.register_operation::<GridDependencyWaitOp>(GridDepControlTranslation {
         action: "wait",
-        marker: "v1:i0914",
+        marker: "v2:i0914",
     })?;
     Ok(())
 }
@@ -267,18 +267,18 @@ mod tests {
         entry.insert_at_back(region, &ctx);
         let i32_type = IntegerType::get(&ctx, 32, Signedness::Unsigned);
 
-        let tid_x = append_sreg::<ReadPtxSregTidXOp>(&mut ctx, entry, i32_type, "v1:i0001");
-        append_sreg::<ReadPtxSregTidYOp>(&mut ctx, entry, i32_type, "v1:i0005");
-        append_sreg::<ReadPtxSregTidZOp>(&mut ctx, entry, i32_type, "v1:i0009");
-        append_sreg::<ReadPtxSregNtidXOp>(&mut ctx, entry, i32_type, "v1:i0003");
-        append_sreg::<ReadPtxSregNtidYOp>(&mut ctx, entry, i32_type, "v1:i0007");
-        append_sreg::<ReadPtxSregNtidZOp>(&mut ctx, entry, i32_type, "v1:i0011");
-        append_sreg::<ReadPtxSregCtaidXOp>(&mut ctx, entry, i32_type, "v1:i0002");
-        append_sreg::<ReadPtxSregCtaidYOp>(&mut ctx, entry, i32_type, "v1:i0006");
-        append_sreg::<ReadPtxSregCtaidZOp>(&mut ctx, entry, i32_type, "v1:i0010");
-        append_sreg::<ReadPtxSregNctaidXOp>(&mut ctx, entry, i32_type, "v1:i0004");
-        append_sreg::<ReadPtxSregNctaidYOp>(&mut ctx, entry, i32_type, "v1:i0008");
-        append_sreg::<ReadPtxSregNctaidZOp>(&mut ctx, entry, i32_type, "v1:i0012");
+        let tid_x = append_sreg::<ReadPtxSregTidXOp>(&mut ctx, entry, i32_type, "v2:i0001");
+        append_sreg::<ReadPtxSregTidYOp>(&mut ctx, entry, i32_type, "v2:i0005");
+        append_sreg::<ReadPtxSregTidZOp>(&mut ctx, entry, i32_type, "v2:i0009");
+        append_sreg::<ReadPtxSregNtidXOp>(&mut ctx, entry, i32_type, "v2:i0003");
+        append_sreg::<ReadPtxSregNtidYOp>(&mut ctx, entry, i32_type, "v2:i0007");
+        append_sreg::<ReadPtxSregNtidZOp>(&mut ctx, entry, i32_type, "v2:i0011");
+        append_sreg::<ReadPtxSregCtaidXOp>(&mut ctx, entry, i32_type, "v2:i0002");
+        append_sreg::<ReadPtxSregCtaidYOp>(&mut ctx, entry, i32_type, "v2:i0006");
+        append_sreg::<ReadPtxSregCtaidZOp>(&mut ctx, entry, i32_type, "v2:i0010");
+        append_sreg::<ReadPtxSregNctaidXOp>(&mut ctx, entry, i32_type, "v2:i0004");
+        append_sreg::<ReadPtxSregNctaidYOp>(&mut ctx, entry, i32_type, "v2:i0008");
+        append_sreg::<ReadPtxSregNctaidZOp>(&mut ctx, entry, i32_type, "v2:i0012");
 
         let return_operation = Operation::new(
             &mut ctx,
@@ -320,14 +320,14 @@ mod tests {
 
         tid_x.deref_mut(&ctx).attributes.set(
             Identifier::try_from("cuda_oxide_intrinsic_marker").unwrap(),
-            StringAttr::new("v1:i0002".into()),
+            StringAttr::new("v2:i0002".into()),
         );
         let error = profile
             .translate_module(&ctx, &module)
             .unwrap_err()
             .to_string();
         assert!(
-            error.contains("expected intrinsic marker v1:i0001"),
+            error.contains("expected intrinsic marker v2:i0001"),
             "{error}"
         );
     }

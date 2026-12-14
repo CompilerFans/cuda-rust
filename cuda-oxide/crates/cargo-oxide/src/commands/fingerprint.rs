@@ -5,7 +5,7 @@
 
 use sha2::Digest as _;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -18,11 +18,15 @@ pub(super) fn digest_hex(digest: &[u8; 32]) -> String {
     hex
 }
 
+/// Selects the target GPU backend (`cuda` or `maca`).
+pub(super) const TARGET_BACKEND_ENV: &str = "CUDA_OXIDE_TARGET_BACKEND";
+
 pub(super) fn passthrough_codegen_fingerprint(
     ctx: &Context,
     opts: &CargoPassthroughOptions<'_>,
     owner_filter: Option<&str>,
     target_arch: Option<&str>,
+    target_backend: &str,
     materialization: &MaterializationMode,
 ) -> String {
     passthrough_codegen_fingerprint_with_env(
@@ -30,6 +34,7 @@ pub(super) fn passthrough_codegen_fingerprint(
         opts,
         owner_filter,
         target_arch,
+        target_backend,
         materialization,
         &inherited_process_env_with_cutlass_compiler_identity(ctx),
     )
@@ -40,16 +45,21 @@ pub(super) fn passthrough_codegen_fingerprint_with_env(
     opts: &CargoPassthroughOptions<'_>,
     owner_filter: Option<&str>,
     target_arch: Option<&str>,
+    target_backend: &str,
     materialization: &MaterializationMode,
     inherited_env: &BTreeMap<String, Vec<u8>>,
 ) -> String {
     let mut effective_env = BTreeMap::new();
 
-    // Project-configured CUDA_OXIDE_* variables are defaults. Mirror the same
+    let affects_codegen = |key: &str| {
+        key.starts_with("CUDA_OXIDE_") || (target_backend == "maca" && key == "MACA_PATH")
+    };
+
+    // Project-configured codegen variables are defaults. Mirror the same
     // parent override rule as `apply_config_env` so changes that can affect
     // codegen also change Cargo's rustflags fingerprint.
     for (key, configured_value) in &ctx.config.env {
-        if !key.starts_with("CUDA_OXIDE_") {
+        if !affects_codegen(key) {
             continue;
         }
         if let Some(value) = inherited_env.get(key) {
@@ -62,10 +72,11 @@ pub(super) fn passthrough_codegen_fingerprint_with_env(
         }
     }
     // Capture backend settings inherited outside project config, including
-    // current and future CUDA_OXIDE_* switches.
-    for (key, value) in inherited_env.iter().filter(|(key, _)| {
-        key.starts_with("CUDA_OXIDE_") && key.as_str() != CODEGEN_FINGERPRINT_ENV
-    }) {
+    // current and future CUDA_OXIDE_* switches plus the MACA SDK root.
+    for (key, value) in inherited_env
+        .iter()
+        .filter(|(key, _)| affects_codegen(key) && key.as_str() != CODEGEN_FINGERPRINT_ENV)
+    {
         effective_env.insert(key.clone(), value.clone());
     }
 
@@ -106,6 +117,29 @@ pub(super) fn passthrough_codegen_fingerprint_with_env(
             "CUDA_OXIDE_TARGET".to_string(),
             target_arch.as_bytes().to_vec(),
         );
+    }
+    effective_env.insert(
+        TARGET_BACKEND_ENV.to_string(),
+        target_backend.as_bytes().to_vec(),
+    );
+    if target_backend == "maca" {
+        let mxcc = effective_env
+            .get("CUDA_OXIDE_MXCC")
+            .map(|bytes| PathBuf::from(String::from_utf8_lossy(bytes).into_owned()))
+            .or_else(|| {
+                effective_env.get("MACA_PATH").map(|bytes| {
+                    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+                        .join("mxgpu_llvm/bin/mxcc")
+                })
+            });
+        if let Some(mxcc) = mxcc {
+            effective_env.insert(
+                "__CUDA_OXIDE_MXCC_ARTIFACT".to_string(),
+                backend_artifact_digest(&mxcc)
+                    .unwrap_or_else(|error| format!("unavailable:{error}"))
+                    .into_bytes(),
+            );
+        }
     }
     if let Some(owner_filter) = owner_filter {
         effective_env.insert(
@@ -191,16 +225,19 @@ pub(super) fn sanitize_codegen_fingerprint_with_env(
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad,
+        target_backend: None,
         unchecked_indexing,
         materialize_cubin: materialization.enabled(),
         device_debug,
         debug_assertions: false,
     };
+    let target_backend = resolved_target_backend_from_env(ctx, inherited_env);
     let base = passthrough_codegen_fingerprint_with_env(
         ctx,
         &opts,
         None,
         target_arch,
+        &target_backend,
         materialization,
         inherited_env,
     );
@@ -228,6 +265,7 @@ pub(super) fn standard_codegen_fingerprint(
     emit_nvvm_ir: bool,
     target_arch: Option<&str>,
     detected_device_arch: Option<&str>,
+    target_backend: &str,
     materialization: &MaterializationMode,
 ) -> String {
     standard_codegen_fingerprint_with_env(
@@ -239,6 +277,7 @@ pub(super) fn standard_codegen_fingerprint(
         emit_nvvm_ir,
         target_arch,
         detected_device_arch,
+        target_backend,
         materialization,
         &inherited_process_env(),
     )
@@ -254,6 +293,7 @@ pub(super) fn standard_codegen_fingerprint_with_env(
     emit_nvvm_ir: bool,
     target_arch: Option<&str>,
     detected_device_arch: Option<&str>,
+    target_backend: &str,
     materialization: &MaterializationMode,
     inherited_env: &BTreeMap<String, Vec<u8>>,
 ) -> String {
@@ -266,6 +306,7 @@ pub(super) fn standard_codegen_fingerprint_with_env(
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad,
+        target_backend: None,
         unchecked_indexing,
         materialize_cubin: materialization.enabled(),
         device_debug,
@@ -276,6 +317,7 @@ pub(super) fn standard_codegen_fingerprint_with_env(
         &opts,
         None,
         target_arch,
+        target_backend,
         materialization,
         inherited_env,
     );
@@ -299,6 +341,7 @@ pub(super) fn pipeline_codegen_fingerprint(
     target_arch: Option<&str>,
     materialization: &MaterializationMode,
 ) -> String {
+    let target_backend = configured_target_backend_or_exit(ctx, None);
     let base = standard_codegen_fingerprint(
         ctx,
         true,
@@ -308,6 +351,7 @@ pub(super) fn pipeline_codegen_fingerprint(
         emit_nvvm_ir,
         target_arch,
         None,
+        &target_backend,
         materialization,
     );
     let mut hash = sha2::Sha256::new();
@@ -333,6 +377,7 @@ pub(super) fn lean_export_codegen_fingerprint(
     target_arch: Option<&str>,
     materialization: &MaterializationMode,
 ) -> String {
+    let target_backend = configured_target_backend_or_exit(ctx, None);
     let base = standard_codegen_fingerprint(
         ctx,
         verbose,
@@ -342,6 +387,7 @@ pub(super) fn lean_export_codegen_fingerprint(
         false,
         target_arch,
         None,
+        &target_backend,
         materialization,
     );
     let mut hash = sha2::Sha256::new();
@@ -410,6 +456,7 @@ pub(super) fn interop_codegen_fingerprint_with_env(
     } else {
         options.device_debug
     };
+    let target_backend = resolved_target_backend_from_env(ctx, inherited_env);
     let base = standard_codegen_fingerprint_with_env(
         ctx,
         verbose,
@@ -419,6 +466,7 @@ pub(super) fn interop_codegen_fingerprint_with_env(
         emit_nvvm_ir,
         target_arch,
         detected_device_arch,
+        &target_backend,
         materialization,
         inherited_env,
     );

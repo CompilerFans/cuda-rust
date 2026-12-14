@@ -134,11 +134,11 @@ fn wgmma_controls_render_closed_compatibility_and_backend_routes() {
     assert!(raw.contains("pub unsafe fn i0319(_arg0: u64)"));
     let raw_mod = render_raw_mod(&catalog, "test-hash");
     assert!(
-        raw_mod.contains("pub use crate::__cuda_oxide_intrinsic_abi_v1::i0317 as wgmma_fence;")
+        raw_mod.contains("pub use crate::__cuda_oxide_intrinsic_abi_v2::i0317 as wgmma_fence;")
     );
     assert!(
         raw_mod
-            .contains("pub use crate::__cuda_oxide_intrinsic_abi_v1::i0319 as wgmma_wait_group;")
+            .contains("pub use crate::__cuda_oxide_intrinsic_abi_v2::i0319 as wgmma_wait_group;")
     );
 
     let dialect = render_dialect_wgmma_control(&catalog, "test-hash");
@@ -468,7 +468,7 @@ fn tma_rendering_preserves_api_and_injects_backend_defaults() {
     assert!(importer.contains("TMA wait-group count must be a compile-time constant"));
     assert!(importer.contains("require_arity(name, args.len(), 1, &loc)?;"));
     assert!(importer.contains("args.first(), Some(mir::Operand::Constant(_))"));
-    assert!(importer.contains("\"v1:i0328\""));
+    assert!(importer.contains("\"v2:i0328\""));
     assert!(importer.contains("cp_async_bulk_tensor_reduce_add_tile_2d"));
     assert!(
         importer.contains(
@@ -792,29 +792,29 @@ fn tcgen05_rendering_preserves_api_and_inline_ptx_routes() {
     assert!(raw.contains("Complete the matching tensor-memory store wait"));
     let raw_mod = render_raw_mod(&catalog, "test-hash");
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0578 as tcgen05_cp_128x128b_b4x16_p64;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0578 as tcgen05_cp_128x128b_b4x16_p64;"
     ));
     assert!(raw_mod.contains(
-            "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0611 as tcgen05_cp_64x128b_warpx2_02_13_cg2;"
+            "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0611 as tcgen05_cp_64x128b_warpx2_02_13_cg2;"
         ));
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0727 as tcgen05_st_32x32b_x128_unpack16;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0727 as tcgen05_st_32x32b_x128_unpack16;"
     ));
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0728 as tcgen05_ld_16x32bx2_x1_raw;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0728 as tcgen05_ld_16x32bx2_x1_raw;"
     ));
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0759 as tcgen05_st_16x32bx2_x128_unpack16;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0759 as tcgen05_st_16x32bx2_x128_unpack16;"
     ));
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0760 as tcgen05_commit_multicast;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0760 as tcgen05_commit_multicast;"
     ));
     assert!(
         raw_mod
-            .contains("pub use crate::__cuda_oxide_intrinsic_abi_v1::i0761 as tcgen05_shift_down;")
+            .contains("pub use crate::__cuda_oxide_intrinsic_abi_v2::i0761 as tcgen05_shift_down;")
     );
     assert!(raw_mod.contains(
-        "pub use crate::__cuda_oxide_intrinsic_abi_v1::i0762 as tcgen05_shift_down_cg2;"
+        "pub use crate::__cuda_oxide_intrinsic_abi_v2::i0762 as tcgen05_shift_down_cg2;"
     ));
 
     let dialect = render_dialect_tcgen05(&catalog, "test-hash");
@@ -864,14 +864,14 @@ fn tcgen05_rendering_preserves_api_and_inline_ptx_routes() {
     );
     assert!(importer.contains("destination_ty == array_result.get_type(ctx)"));
     assert!(!importer.contains("super::tcgen05::emit_"));
-    assert!(importer.contains("\"v1:i0343\""));
-    assert!(importer.contains("\"v1:i0366\""));
+    assert!(importer.contains("\"v2:i0343\""));
+    assert!(importer.contains("\"v2:i0366\""));
     assert!(importer.contains("cuda_device::tcgen05::tcgen05_cp_128x128b_b4x16_p64"));
     assert!(importer.contains("Tcgen05Cp128x128bB4x16P64Op::get_concrete_op_info()"));
-    assert!(importer.contains("\"v1:i0578\""));
-    assert!(importer.contains("\"v1:i0611\""));
-    assert!(importer.contains("\"v1:i0670\""));
-    assert!(importer.contains("\"v1:i0727\""));
+    assert!(importer.contains("\"v2:i0578\""));
+    assert!(importer.contains("\"v2:i0611\""));
+    assert!(importer.contains("\"v2:i0670\""));
+    assert!(importer.contains("\"v2:i0727\""));
     assert!(importer.contains("cuda_device::tcgen05::__tcgen05_ld_16x32bx2_x1_raw"));
     assert!(importer.contains("cuda_device::tcgen05::__tcgen05_st_16x32bx2_x128_unpack16"));
     assert!(
@@ -879,11 +879,11 @@ fn tcgen05_rendering_preserves_api_and_inline_ptx_routes() {
     );
     assert!(importer.contains("half-split offset must lower to a constant"));
     assert!(importer.contains("args, 128, true, block_ptr"));
-    assert!(importer.contains("\"v1:i0728\""));
-    assert!(importer.contains("\"v1:i0759\""));
-    assert!(importer.contains("\"v1:i0760\""));
-    assert!(importer.contains("\"v1:i0761\""));
-    assert!(importer.contains("\"v1:i0762\""));
+    assert!(importer.contains("\"v2:i0728\""));
+    assert!(importer.contains("\"v2:i0759\""));
+    assert!(importer.contains("\"v2:i0760\""));
+    assert!(importer.contains("\"v2:i0761\""));
+    assert!(importer.contains("\"v2:i0762\""));
 
     let lowering = render_lowering(&catalog, "test-hash");
     assert!(!lowering.contains("use crate::convert::intrinsics::tcgen05;"));
@@ -1048,12 +1048,12 @@ fn tcgen05_rendering_preserves_api_and_inline_ptx_routes() {
     assert!(offset_store_probe.contains("\"r,n,r,~{memory}\""));
 
     let target = render_targets(&catalog, "test-hash");
-    assert!(target.contains("\"v1:i0343\""));
-    assert!(target.contains("\"v1:i0578\""));
-    assert!(target.contains("\"v1:i0611\""));
-    assert!(target.contains("\"v1:i0727\""));
-    assert!(target.contains("\"v1:i0728\""));
-    assert!(target.contains("\"v1:i0759\""));
+    assert!(target.contains("\"v2:i0343\""));
+    assert!(target.contains("\"v2:i0578\""));
+    assert!(target.contains("\"v2:i0611\""));
+    assert!(target.contains("\"v2:i0727\""));
+    assert!(target.contains("\"v2:i0728\""));
+    assert!(target.contains("\"v2:i0759\""));
     assert!(target.contains(
         "Tcgen05MmaBUsageAttr, Tcgen05MmaCollectorAAttr, Tcgen05MmaCtaGroupAttr, Tcgen05MmaFormAttr"
     ));

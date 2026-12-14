@@ -62,52 +62,52 @@ pub fn register_nvvm_tcgen05_pack(
             })?;
         };
     }
-    primitive!(Tcgen05AllocOp, "v1:i0343", Primitive::Alloc, 1, 2);
-    primitive!(Tcgen05AllocCg2Op, "v1:i0359", Primitive::Alloc, 2, 2);
-    primitive!(Tcgen05DeallocOp, "v1:i0344", Primitive::Dealloc, 1, 2);
-    primitive!(Tcgen05DeallocCg2Op, "v1:i0360", Primitive::Dealloc, 2, 2);
-    primitive!(Tcgen05CommitOp, "v1:i0348", Primitive::Commit, 1, 1);
-    primitive!(Tcgen05CommitCg2Op, "v1:i0363", Primitive::Commit, 2, 1);
+    primitive!(Tcgen05AllocOp, "v2:i0343", Primitive::Alloc, 1, 2);
+    primitive!(Tcgen05AllocCg2Op, "v2:i0359", Primitive::Alloc, 2, 2);
+    primitive!(Tcgen05DeallocOp, "v2:i0344", Primitive::Dealloc, 1, 2);
+    primitive!(Tcgen05DeallocCg2Op, "v2:i0360", Primitive::Dealloc, 2, 2);
+    primitive!(Tcgen05CommitOp, "v2:i0348", Primitive::Commit, 1, 1);
+    primitive!(Tcgen05CommitCg2Op, "v2:i0363", Primitive::Commit, 2, 1);
     primitive!(
         Tcgen05CommitMulticastOp,
-        "v1:i0760",
+        "v2:i0760",
         Primitive::Commit,
         1,
         2
     );
     primitive!(
         Tcgen05CommitMulticastCg2Op,
-        "v1:i0365",
+        "v2:i0365",
         Primitive::Commit,
         2,
         2
     );
     primitive!(
         Tcgen05RelinquishAllocPermitOp,
-        "v1:i0345",
+        "v2:i0345",
         Primitive::Relinquish,
         1,
         0
     );
     primitive!(
         Tcgen05RelinquishAllocPermitCg2Op,
-        "v1:i0361",
+        "v2:i0361",
         Primitive::Relinquish,
         2,
         0
     );
-    primitive!(Tcgen05LoadWaitOp, "v1:i0357", Primitive::LoadWait, 1, 0);
-    primitive!(Tcgen05StoreWaitOp, "v1:i0358", Primitive::StoreWait, 1, 0);
+    primitive!(Tcgen05LoadWaitOp, "v2:i0357", Primitive::LoadWait, 1, 0);
+    primitive!(Tcgen05StoreWaitOp, "v2:i0358", Primitive::StoreWait, 1, 0);
     primitive!(
         Tcgen05FenceBeforeThreadSyncOp,
-        "v1:i0346",
+        "v2:i0346",
         Primitive::FenceBefore,
         1,
         0
     );
     primitive!(
         Tcgen05FenceAfterThreadSyncOp,
-        "v1:i0347",
+        "v2:i0347",
         Primitive::FenceAfter,
         1,
         0
@@ -128,32 +128,32 @@ pub fn register_nvvm_tcgen05_pack(
             })?;
         };
     }
-    cp!(Tcgen05CpSmemToTmemOp, "v1:i0354", 1, "shape_128x256b", None);
+    cp!(Tcgen05CpSmemToTmemOp, "v2:i0354", 1, "shape_128x256b", None);
     cp!(
         Tcgen05CpSmemToTmemCg2Op,
-        "v1:i0366",
+        "v2:i0366",
         2,
         "shape_128x256b",
         None
     );
-    cp!(Tcgen05Cp128x128bOp, "v1:i0582", 1, "shape_128x128b", None);
+    cp!(Tcgen05Cp128x128bOp, "v2:i0582", 1, "shape_128x128b", None);
     cp!(
         Tcgen05Cp128x128bCg2Op,
-        "v1:i0583",
+        "v2:i0583",
         2,
         "shape_128x128b",
         None
     );
     cp!(
         Tcgen05Cp32x128bWarpx4Op,
-        "v1:i0592",
+        "v2:i0592",
         1,
         "shape_32x128b",
         Some("warpx4")
     );
     cp!(
         Tcgen05Cp32x128bWarpx4Cg2Op,
-        "v1:i0593",
+        "v2:i0593",
         2,
         "shape_32x128b",
         Some("warpx4")
@@ -174,38 +174,38 @@ pub fn register_nvvm_tcgen05_pack(
             })?;
         };
     }
-    memory!(Tcgen05Ld32x32bX1RawOp, "v1:i0654", 1, false, false);
-    memory!(Tcgen05Ld32x32bX1Pack16Op, "v1:i0655", 1, false, true);
-    memory!(Tcgen05St32x32bX1RawOp, "v1:i0712", 1, true, false);
-    memory!(Tcgen05St32x32bX1Unpack16Op, "v1:i0713", 1, true, true);
-    memory!(Tcgen05Ld32x32bX2RawOp, "v1:i0656", 2, false, false);
-    memory!(Tcgen05Ld32x32bX2Pack16Op, "v1:i0657", 2, false, true);
-    memory!(Tcgen05St32x32bX2RawOp, "v1:i0714", 2, true, false);
-    memory!(Tcgen05St32x32bX2Unpack16Op, "v1:i0715", 2, true, true);
-    memory!(Tcgen05Ld32x32bX4RawOp, "v1:i0658", 4, false, false);
-    memory!(Tcgen05Ld32x32bX4Pack16Op, "v1:i0659", 4, false, true);
-    memory!(Tcgen05St32x32bX4RawOp, "v1:i0716", 4, true, false);
-    memory!(Tcgen05St32x32bX4Unpack16Op, "v1:i0717", 4, true, true);
-    memory!(Tcgen05Ld32x32bX8RawOp, "v1:i0660", 8, false, false);
-    memory!(Tcgen05Ld32x32bX8Pack16Op, "v1:i0661", 8, false, true);
-    memory!(Tcgen05St32x32bX8RawOp, "v1:i0718", 8, true, false);
-    memory!(Tcgen05St32x32bX8Unpack16Op, "v1:i0719", 8, true, true);
-    memory!(Tcgen05Ld32x32bX16RawOp, "v1:i0662", 16, false, false);
-    memory!(Tcgen05Ld32x32bX16Pack16Op, "v1:i0663", 16, false, true);
-    memory!(Tcgen05St32x32bX16RawOp, "v1:i0720", 16, true, false);
-    memory!(Tcgen05St32x32bX16Unpack16Op, "v1:i0721", 16, true, true);
-    memory!(Tcgen05Ld32x32bX32RawOp, "v1:i0664", 32, false, false);
-    memory!(Tcgen05Ld32x32bX32Pack16Op, "v1:i0665", 32, false, true);
-    memory!(Tcgen05St32x32bX32RawOp, "v1:i0722", 32, true, false);
-    memory!(Tcgen05St32x32bX32Unpack16Op, "v1:i0723", 32, true, true);
-    memory!(Tcgen05Ld32x32bX64RawOp, "v1:i0666", 64, false, false);
-    memory!(Tcgen05Ld32x32bX64Pack16Op, "v1:i0667", 64, false, true);
-    memory!(Tcgen05St32x32bX64RawOp, "v1:i0724", 64, true, false);
-    memory!(Tcgen05St32x32bX64Unpack16Op, "v1:i0725", 64, true, true);
-    memory!(Tcgen05Ld32x32bX128RawOp, "v1:i0668", 128, false, false);
-    memory!(Tcgen05Ld32x32bX128Pack16Op, "v1:i0669", 128, false, true);
-    memory!(Tcgen05St32x32bX128RawOp, "v1:i0726", 128, true, false);
-    memory!(Tcgen05St32x32bX128Unpack16Op, "v1:i0727", 128, true, true);
+    memory!(Tcgen05Ld32x32bX1RawOp, "v2:i0654", 1, false, false);
+    memory!(Tcgen05Ld32x32bX1Pack16Op, "v2:i0655", 1, false, true);
+    memory!(Tcgen05St32x32bX1RawOp, "v2:i0712", 1, true, false);
+    memory!(Tcgen05St32x32bX1Unpack16Op, "v2:i0713", 1, true, true);
+    memory!(Tcgen05Ld32x32bX2RawOp, "v2:i0656", 2, false, false);
+    memory!(Tcgen05Ld32x32bX2Pack16Op, "v2:i0657", 2, false, true);
+    memory!(Tcgen05St32x32bX2RawOp, "v2:i0714", 2, true, false);
+    memory!(Tcgen05St32x32bX2Unpack16Op, "v2:i0715", 2, true, true);
+    memory!(Tcgen05Ld32x32bX4RawOp, "v2:i0658", 4, false, false);
+    memory!(Tcgen05Ld32x32bX4Pack16Op, "v2:i0659", 4, false, true);
+    memory!(Tcgen05St32x32bX4RawOp, "v2:i0716", 4, true, false);
+    memory!(Tcgen05St32x32bX4Unpack16Op, "v2:i0717", 4, true, true);
+    memory!(Tcgen05Ld32x32bX8RawOp, "v2:i0660", 8, false, false);
+    memory!(Tcgen05Ld32x32bX8Pack16Op, "v2:i0661", 8, false, true);
+    memory!(Tcgen05St32x32bX8RawOp, "v2:i0718", 8, true, false);
+    memory!(Tcgen05St32x32bX8Unpack16Op, "v2:i0719", 8, true, true);
+    memory!(Tcgen05Ld32x32bX16RawOp, "v2:i0662", 16, false, false);
+    memory!(Tcgen05Ld32x32bX16Pack16Op, "v2:i0663", 16, false, true);
+    memory!(Tcgen05St32x32bX16RawOp, "v2:i0720", 16, true, false);
+    memory!(Tcgen05St32x32bX16Unpack16Op, "v2:i0721", 16, true, true);
+    memory!(Tcgen05Ld32x32bX32RawOp, "v2:i0664", 32, false, false);
+    memory!(Tcgen05Ld32x32bX32Pack16Op, "v2:i0665", 32, false, true);
+    memory!(Tcgen05St32x32bX32RawOp, "v2:i0722", 32, true, false);
+    memory!(Tcgen05St32x32bX32Unpack16Op, "v2:i0723", 32, true, true);
+    memory!(Tcgen05Ld32x32bX64RawOp, "v2:i0666", 64, false, false);
+    memory!(Tcgen05Ld32x32bX64Pack16Op, "v2:i0667", 64, false, true);
+    memory!(Tcgen05St32x32bX64RawOp, "v2:i0724", 64, true, false);
+    memory!(Tcgen05St32x32bX64Unpack16Op, "v2:i0725", 64, true, true);
+    memory!(Tcgen05Ld32x32bX128RawOp, "v2:i0668", 128, false, false);
+    memory!(Tcgen05Ld32x32bX128Pack16Op, "v2:i0669", 128, false, true);
+    memory!(Tcgen05St32x32bX128RawOp, "v2:i0726", 128, true, false);
+    memory!(Tcgen05St32x32bX128Unpack16Op, "v2:i0727", 128, true, true);
     Ok(())
 }
 
@@ -462,51 +462,51 @@ impl OperationTranslation for MmaTranslation {
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf4BlockScale),
                     Some(Tcgen05MmaKindAttr::Mxf4BlockScale),
-                ) => Some((false, "v1:i1043", "mxf4", "default")),
+                ) => Some((false, "v2:i1043", "mxf4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf4BlockScaleBlock32),
-                ) => Some((false, "v1:i1044", "mxf4", "block32")),
+                ) => Some((false, "v2:i1044", "mxf4", "block32")),
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf4nvf4BlockScaleBlock16),
                     Some(Tcgen05MmaKindAttr::Mxf4nvf4BlockScaleBlock16),
-                ) => Some((false, "v1:i1045", "mxf4nvf4", "default")),
+                ) => Some((false, "v2:i1045", "mxf4nvf4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf4nvf4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf4nvf4BlockScaleBlock32),
-                ) => Some((false, "v1:i1046", "mxf4nvf4", "block32")),
+                ) => Some((false, "v2:i1046", "mxf4nvf4", "block32")),
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf8f6f4BlockScale),
                     Some(Tcgen05MmaKindAttr::Mxf8f6f4BlockScale),
-                ) => Some((false, "v1:i1047", "mxf8f6f4", "default")),
+                ) => Some((false, "v2:i1047", "mxf8f6f4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::SharedMxf8f6f4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf8f6f4BlockScaleBlock32),
-                ) => Some((false, "v1:i1048", "mxf8f6f4", "block32")),
+                ) => Some((false, "v2:i1048", "mxf8f6f4", "block32")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf4BlockScale),
                     Some(Tcgen05MmaKindAttr::Mxf4BlockScale),
-                ) => Some((true, "v1:i1049", "mxf4", "default")),
+                ) => Some((true, "v2:i1049", "mxf4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf4BlockScaleBlock32),
-                ) => Some((true, "v1:i1050", "mxf4", "block32")),
+                ) => Some((true, "v2:i1050", "mxf4", "block32")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf4nvf4BlockScaleBlock16),
                     Some(Tcgen05MmaKindAttr::Mxf4nvf4BlockScaleBlock16),
-                ) => Some((true, "v1:i1051", "mxf4nvf4", "default")),
+                ) => Some((true, "v2:i1051", "mxf4nvf4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf4nvf4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf4nvf4BlockScaleBlock32),
-                ) => Some((true, "v1:i1052", "mxf4nvf4", "block32")),
+                ) => Some((true, "v2:i1052", "mxf4nvf4", "block32")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf8f6f4BlockScale),
                     Some(Tcgen05MmaKindAttr::Mxf8f6f4BlockScale),
-                ) => Some((true, "v1:i1053", "mxf8f6f4", "default")),
+                ) => Some((true, "v2:i1053", "mxf8f6f4", "default")),
                 (
                     Some(Tcgen05MmaFormAttr::TensorMxf8f6f4BlockScaleBlock32),
                     Some(Tcgen05MmaKindAttr::Mxf8f6f4BlockScaleBlock32),
-                ) => Some((true, "v1:i1054", "mxf8f6f4", "block32")),
+                ) => Some((true, "v2:i1054", "mxf8f6f4", "block32")),
                 _ => None,
             }
         {
@@ -572,7 +572,7 @@ impl OperationTranslation for MmaTranslation {
         }
         require_input(
             &mut input,
-            if tensor_a { "v1:i0764" } else { "v1:i0763" },
+            if tensor_a { "v2:i0764" } else { "v2:i0763" },
             5,
             0,
         )?;
@@ -1015,7 +1015,7 @@ pub(crate) fn register_diag_tcgen05_ops(
     registry: &mut TranslationRegistry,
 ) -> Result<(), TranslationError> {
     registry.register_operation::<Tcgen05MmaF16Op>(RawMmaF16Translation {
-        marker: "v1:i0351",
+        marker: "v2:i0351",
         group: 1,
         verify: |ctx, source| {
             Tcgen05MmaF16Op::new(source)
@@ -1024,7 +1024,7 @@ pub(crate) fn register_diag_tcgen05_ops(
         },
     })?;
     registry.register_operation::<Tcgen05MmaF16Cg2Op>(RawMmaF16Translation {
-        marker: "v1:i0362",
+        marker: "v2:i0362",
         group: 2,
         verify: |ctx, source| {
             Tcgen05MmaF16Cg2Op::new(source)
@@ -1033,7 +1033,7 @@ pub(crate) fn register_diag_tcgen05_ops(
         },
     })?;
     registry.register_operation::<Tcgen05CommitSharedClusterOp>(PrimitiveTranslation {
-        marker: "v1:i0349",
+        marker: "v2:i0349",
         kind: Primitive::Commit,
         group: 1,
         operands: 1,
@@ -1044,7 +1044,7 @@ pub(crate) fn register_diag_tcgen05_ops(
         },
     })?;
     registry.register_operation::<Tcgen05CommitSharedClusterCg2Op>(PrimitiveTranslation {
-        marker: "v1:i0364",
+        marker: "v2:i0364",
         kind: Primitive::Commit,
         group: 2,
         operands: 1,
@@ -1157,13 +1157,13 @@ mod tests {
         block.insert_at_back(f.deref(&ctx).get_region(0), &ctx);
         let a = block.deref(&ctx).arguments().collect::<Vec<_>>();
         append::<CvtaGenericToSharedOffsetOp>(&mut ctx, block, vec![a[1]], vec![i64], None);
-        append::<Tcgen05AllocCg2Op>(&mut ctx, block, vec![a[1], a[6]], vec![], Some("v1:i0359"));
+        append::<Tcgen05AllocCg2Op>(&mut ctx, block, vec![a[1], a[6]], vec![], Some("v2:i0359"));
         append::<Tcgen05RelinquishAllocPermitCg2Op>(
             &mut ctx,
             block,
             vec![],
             vec![],
-            Some("v1:i0361"),
+            Some("v2:i0361"),
         );
         let mut first = None;
         for collector in [
@@ -1175,7 +1175,7 @@ mod tests {
                 block,
                 vec![a[2], a[3], a[4], a[5], a[7]],
                 vec![],
-                Some("v1:i0763"),
+                Some("v2:i0763"),
             );
             let mma = Tcgen05MmaOp::new(op);
             mma.set_attr_nvvm_tcgen05_mma_form(&ctx, Tcgen05MmaFormAttr::Shared);
@@ -1189,19 +1189,19 @@ mod tests {
             block,
             vec![a[0], a[8]],
             vec![],
-            Some("v1:i0365"),
+            Some("v2:i0365"),
         );
         append::<Tcgen05Ld32x32bX32RawOp>(
             &mut ctx,
             block,
             vec![a[2]],
             vec![i32; 32],
-            Some("v1:i0664"),
+            Some("v2:i0664"),
         );
-        append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v1:i0357"));
-        append::<Tcgen05FenceBeforeThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v1:i0346"));
-        append::<Tcgen05FenceAfterThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v1:i0347"));
-        append::<Tcgen05DeallocCg2Op>(&mut ctx, block, vec![a[2], a[6]], vec![], Some("v1:i0360"));
+        append::<Tcgen05LoadWaitOp>(&mut ctx, block, vec![], vec![], Some("v2:i0357"));
+        append::<Tcgen05FenceBeforeThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v2:i0346"));
+        append::<Tcgen05FenceAfterThreadSyncOp>(&mut ctx, block, vec![], vec![], Some("v2:i0347"));
+        append::<Tcgen05DeallocCg2Op>(&mut ctx, block, vec![a[2], a[6]], vec![], Some("v2:i0360"));
         append::<MirReturnOp>(&mut ctx, block, vec![], vec![], None);
         (ctx, module, first.unwrap())
     }
@@ -1281,7 +1281,7 @@ mod tests {
         );
         raw.deref_mut(&ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0362".into()),
+            StringAttr::new("v2:i0362".into()),
         );
         raw.insert_before(&ctx, first);
         assert!(translate(&ctx, &module).is_err());
@@ -1303,12 +1303,12 @@ mod tests {
 
         raw.deref_mut(&ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0351".into()),
+            StringAttr::new("v2:i0351".into()),
         );
         assert!(
             translate_diag(&ctx, &module)
                 .unwrap_err()
-                .contains("expected intrinsic marker v1:i0362")
+                .contains("expected intrinsic marker v2:i0362")
         );
     }
 
@@ -1328,7 +1328,7 @@ mod tests {
         );
         commit.deref_mut(&ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0364".into()),
+            StringAttr::new("v2:i0364".into()),
         );
         commit.insert_before(&ctx, first);
         assert!(translate(&ctx, &module).is_err());
@@ -1339,12 +1339,12 @@ mod tests {
 
         commit.deref_mut(&ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0349".into()),
+            StringAttr::new("v2:i0349".into()),
         );
         assert!(
             translate_diag(&ctx, &module)
                 .unwrap_err()
-                .contains("expected intrinsic marker v1:i0364")
+                .contains("expected intrinsic marker v2:i0364")
         );
     }
 
@@ -1374,7 +1374,7 @@ mod tests {
                 Operation::replace_operand(first, &ctx, 1, address);
                 first.deref_mut(&ctx).attributes.set(
                     "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-                    StringAttr::new("v1:i0764".into()),
+                    StringAttr::new("v2:i0764".into()),
                 );
             }
             let text = translate(&ctx, &module).unwrap();
@@ -1418,235 +1418,235 @@ mod tests {
             dialect_nvvm::ops::Tcgen05AllocOp,
             vec![a[0], a[2]],
             vec![],
-            "v1:i0343"
+            "v2:i0343"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05RelinquishAllocPermitOp,
             vec![],
             vec![],
-            "v1:i0345"
+            "v2:i0345"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05CommitOp,
             vec![a[0]],
             vec![],
-            "v1:i0348"
+            "v2:i0348"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05CommitCg2Op,
             vec![a[0]],
             vec![],
-            "v1:i0363"
+            "v2:i0363"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05CommitMulticastOp,
             vec![a[0], a[8]],
             vec![],
-            "v1:i0760"
+            "v2:i0760"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05DeallocOp,
             vec![a[2], a[2]],
             vec![],
-            "v1:i0344"
+            "v2:i0344"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX1RawOp,
             vec![a[2]],
             vec![i32; 1],
-            "v1:i0654"
+            "v2:i0654"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX1Pack16Op,
             vec![a[2]],
             vec![i32; 1],
-            "v1:i0655"
+            "v2:i0655"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX1RawOp,
             vec![a[2]; 2],
             vec![],
-            "v1:i0712"
+            "v2:i0712"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX1Unpack16Op,
             vec![a[2]; 2],
             vec![],
-            "v1:i0713"
+            "v2:i0713"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX2RawOp,
             vec![a[2]],
             vec![i32; 2],
-            "v1:i0656"
+            "v2:i0656"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX2Pack16Op,
             vec![a[2]],
             vec![i32; 2],
-            "v1:i0657"
+            "v2:i0657"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX2RawOp,
             vec![a[2]; 3],
             vec![],
-            "v1:i0714"
+            "v2:i0714"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX2Unpack16Op,
             vec![a[2]; 3],
             vec![],
-            "v1:i0715"
+            "v2:i0715"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX4RawOp,
             vec![a[2]],
             vec![i32; 4],
-            "v1:i0658"
+            "v2:i0658"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX4Pack16Op,
             vec![a[2]],
             vec![i32; 4],
-            "v1:i0659"
+            "v2:i0659"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX4RawOp,
             vec![a[2]; 5],
             vec![],
-            "v1:i0716"
+            "v2:i0716"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX4Unpack16Op,
             vec![a[2]; 5],
             vec![],
-            "v1:i0717"
+            "v2:i0717"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX8RawOp,
             vec![a[2]],
             vec![i32; 8],
-            "v1:i0660"
+            "v2:i0660"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX8Pack16Op,
             vec![a[2]],
             vec![i32; 8],
-            "v1:i0661"
+            "v2:i0661"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX8RawOp,
             vec![a[2]; 9],
             vec![],
-            "v1:i0718"
+            "v2:i0718"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX8Unpack16Op,
             vec![a[2]; 9],
             vec![],
-            "v1:i0719"
+            "v2:i0719"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX16RawOp,
             vec![a[2]],
             vec![i32; 16],
-            "v1:i0662"
+            "v2:i0662"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX16Pack16Op,
             vec![a[2]],
             vec![i32; 16],
-            "v1:i0663"
+            "v2:i0663"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX16RawOp,
             vec![a[2]; 17],
             vec![],
-            "v1:i0720"
+            "v2:i0720"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX16Unpack16Op,
             vec![a[2]; 17],
             vec![],
-            "v1:i0721"
+            "v2:i0721"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX32RawOp,
             vec![a[2]],
             vec![i32; 32],
-            "v1:i0664"
+            "v2:i0664"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX32Pack16Op,
             vec![a[2]],
             vec![i32; 32],
-            "v1:i0665"
+            "v2:i0665"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX32RawOp,
             vec![a[2]; 33],
             vec![],
-            "v1:i0722"
+            "v2:i0722"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX32Unpack16Op,
             vec![a[2]; 33],
             vec![],
-            "v1:i0723"
+            "v2:i0723"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX64RawOp,
             vec![a[2]],
             vec![i32; 64],
-            "v1:i0666"
+            "v2:i0666"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX64Pack16Op,
             vec![a[2]],
             vec![i32; 64],
-            "v1:i0667"
+            "v2:i0667"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX64RawOp,
             vec![a[2]; 65],
             vec![],
-            "v1:i0724"
+            "v2:i0724"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX64Unpack16Op,
             vec![a[2]; 65],
             vec![],
-            "v1:i0725"
+            "v2:i0725"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX128RawOp,
             vec![a[2]],
             vec![i32; 128],
-            "v1:i0668"
+            "v2:i0668"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05Ld32x32bX128Pack16Op,
             vec![a[2]],
             vec![i32; 128],
-            "v1:i0669"
+            "v2:i0669"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX128RawOp,
             vec![a[2]; 129],
             vec![],
-            "v1:i0726"
+            "v2:i0726"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05St32x32bX128Unpack16Op,
             vec![a[2]; 129],
             vec![],
-            "v1:i0727"
+            "v2:i0727"
         );
         insert!(
             dialect_nvvm::ops::Tcgen05StoreWaitOp,
             vec![],
             vec![],
-            "v1:i0358"
+            "v2:i0358"
         );
         let text = translate(&ctx, &module).unwrap();
         assert_eq!(text.matches("\"nvvm.tcgen05.ld\"").count(), 17);
@@ -1666,11 +1666,11 @@ mod tests {
         let (ctx, module, first) = fixture();
         first.deref_mut(&ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),
-            StringAttr::new("v1:i0001".into()),
+            StringAttr::new("v2:i0001".into()),
         );
         let error = translate(&ctx, &module).unwrap_err();
         assert!(
-            error.contains("expected intrinsic marker v1:i0763"),
+            error.contains("expected intrinsic marker v2:i0763"),
             "{error}"
         );
     }

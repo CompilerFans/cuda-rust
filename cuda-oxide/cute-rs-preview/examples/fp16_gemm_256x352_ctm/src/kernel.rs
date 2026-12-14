@@ -131,10 +131,10 @@ unsafe fn issue_pair<const K: u32>(
         let a = a.k16::<K>();
         let b0 = b0.k16::<K>();
         let b1 = b1.k16::<K>();
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
             mma::mma::<Left, collector_a::Fill>(left, &a, &b0, left_desc, enable);
         }
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
             mma::mma::<Right, collector_a::LastUse>(right, &a, &b1, right_desc, enable);
         }
     }
@@ -244,7 +244,7 @@ pub mod kernels {
                 tma::prefetch_tensormap(b1);
                 tma::prefetch_tensormap(c);
             }
-            if warp_id == 0 && warp::is_elected_sync(u32::MAX) {
+            if warp_id == 0 && warp::is_elected_sync(u64::MAX) {
                 init::<GeneralBarrier>(dealloc_ptr, 32);
                 init::<GeneralBarrier>(acc_empty_ptr, 8);
                 init::<GeneralBarrier>(acc_full_ptr, 1);
@@ -279,7 +279,7 @@ pub mod kernels {
                         wait(&reusable, phase);
                         let loaded =
                             ManagedBarrier::<Ready, TmaBarrier>::adopt_ready(full.add(stage));
-                        if warp::is_elected_sync(u32::MAX) {
+                        if warp::is_elected_sync(u64::MAX) {
                             if rank == 0 {
                                 mbarrier::arrive_expect_tx_cluster(&loaded, TX_BYTES);
                             }
@@ -334,7 +334,7 @@ pub mod kernels {
                     }
                     tail += 1;
                 }
-                if warp::is_elected_sync(u32::MAX) {
+                if warp::is_elected_sync(u64::MAX) {
                     wait(
                         &ManagedBarrier::<Ready, GeneralBarrier>::adopt_ready(empty.add(stage)),
                         phase,
@@ -370,7 +370,7 @@ pub mod kernels {
                                 &left_desc,
                                 &right_desc,
                             );
-                            if warp::is_elected_sync(u32::MAX) {
+                            if warp::is_elected_sync(u64::MAX) {
                                 let reusable = ManagedBarrier::<Ready, GeneralBarrier>::adopt_ready(
                                     empty.add(stage),
                                 );
@@ -387,14 +387,14 @@ pub mod kernels {
                             }
                             kt += 1;
                         }
-                        if warp::is_elected_sync(u32::MAX) {
+                        if warp::is_elected_sync(u64::MAX) {
                             tcgen05::commit_multicast_cg2(acc_full.shared_address(), both_ctas());
                         }
                     }
                     acc_phase ^= 1;
                     tile += tile_stride;
                 }
-                if rank == 0 && warp::is_elected_sync(u32::MAX) {
+                if rank == 0 && warp::is_elected_sync(u64::MAX) {
                     wait(&acc_empty, acc_phase);
                     tcgen05::fence_after_thread_sync();
                 }
@@ -439,7 +439,7 @@ pub mod kernels {
                         subtile += 1;
                     }
                     tcgen05::fence_before_thread_sync();
-                    if warp::is_elected_sync(u32::MAX) {
+                    if warp::is_elected_sync(u64::MAX) {
                         cluster::arrive_remote(cluster::mapa(acc_empty.shared_address(), 0));
                     }
                     phase ^= 1;

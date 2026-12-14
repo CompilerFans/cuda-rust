@@ -42,93 +42,93 @@ pub fn register_nvvm_cluster_pack(
         };
     }
     use Kind::*;
-    register!(TrapOp, "v1:i0295", NoOperands("llvm.intr.trap"));
+    register!(TrapOp, "v2:i0295", NoOperands("llvm.intr.trap"));
     register!(
         ReadPtxSregClusterCtarankOp,
-        "v1:i0275",
+        "v2:i0275",
         Sreg("nvvm.read.ptx.sreg.cluster.ctarank")
     );
     register!(
         ReadPtxSregClusterNctarankOp,
-        "v1:i0276",
+        "v2:i0276",
         Sreg("nvvm.read.ptx.sreg.cluster.nctarank")
     );
     register!(
         ReadPtxSregClusterCtaidXOp,
-        "v1:i0263",
+        "v2:i0263",
         Sreg("nvvm.read.ptx.sreg.cluster.ctaid.x")
     );
     register!(
         ReadPtxSregClusterCtaidYOp,
-        "v1:i0264",
+        "v2:i0264",
         Sreg("nvvm.read.ptx.sreg.cluster.ctaid.y")
     );
     register!(
         ReadPtxSregClusterCtaidZOp,
-        "v1:i0265",
+        "v2:i0265",
         Sreg("nvvm.read.ptx.sreg.cluster.ctaid.z")
     );
     register!(
         ReadPtxSregClusterNctaidXOp,
-        "v1:i0266",
+        "v2:i0266",
         Sreg("nvvm.read.ptx.sreg.cluster.nctaid.x")
     );
     register!(
         ReadPtxSregClusterNctaidYOp,
-        "v1:i0267",
+        "v2:i0267",
         Sreg("nvvm.read.ptx.sreg.cluster.nctaid.y")
     );
     register!(
         ReadPtxSregClusterNctaidZOp,
-        "v1:i0268",
+        "v2:i0268",
         Sreg("nvvm.read.ptx.sreg.cluster.nctaid.z")
     );
     register!(
         ReadPtxSregClusterIdXOp,
-        "v1:i0269",
+        "v2:i0269",
         Sreg("nvvm.read.ptx.sreg.clusterid.x")
     );
     register!(
         ReadPtxSregClusterIdYOp,
-        "v1:i0270",
+        "v2:i0270",
         Sreg("nvvm.read.ptx.sreg.clusterid.y")
     );
     register!(
         ReadPtxSregClusterIdZOp,
-        "v1:i0271",
+        "v2:i0271",
         Sreg("nvvm.read.ptx.sreg.clusterid.z")
     );
     register!(
         ReadPtxSregNclusterIdXOp,
-        "v1:i0272",
+        "v2:i0272",
         Sreg("nvvm.read.ptx.sreg.nclusterid.x")
     );
     register!(
         ReadPtxSregNclusterIdYOp,
-        "v1:i0273",
+        "v2:i0273",
         Sreg("nvvm.read.ptx.sreg.nclusterid.y")
     );
     register!(
         ReadPtxSregNclusterIdZOp,
-        "v1:i0274",
+        "v2:i0274",
         Sreg("nvvm.read.ptx.sreg.nclusterid.z")
     );
     registry.register_attribute::<ClusterBarrierModeAttr>(DropAttribute)?;
     registry.register_operation::<ClusterBarrierOp>(ClusterBarrierTranslation)?;
     register!(
         FenceMbarrierInitReleaseClusterOp,
-        "v1:i0313",
+        "v2:i0313",
         NoOperands("nvvm.fence.mbarrier.init")
     );
-    register!(FenceProxyAsyncSharedCtaOp, "v1:i0312", AsyncFence);
+    register!(FenceProxyAsyncSharedCtaOp, "v2:i0312", AsyncFence);
     register!(
         FenceAcquireSharedClusterClusterOp,
-        "v1:i1042",
+        "v2:i1042",
         SharedAcquireFence
     );
     register!(
         BarrierCtaSyncCountOp,
-        "v1:i0883",
+        "v2:i0883",
         CountedBarrier {
             arrive: false,
             aligned: false
@@ -136,7 +136,7 @@ pub fn register_nvvm_cluster_pack(
     );
     register!(
         BarrierCtaSyncAlignedCountOp,
-        "v1:i0884",
+        "v2:i0884",
         CountedBarrier {
             arrive: false,
             aligned: true
@@ -144,7 +144,7 @@ pub fn register_nvvm_cluster_pack(
     );
     register!(
         BarrierCtaArriveCountOp,
-        "v1:i0885",
+        "v2:i0885",
         CountedBarrier {
             arrive: true,
             aligned: false
@@ -152,28 +152,28 @@ pub fn register_nvvm_cluster_pack(
     );
     register!(
         BarrierCtaArriveAlignedCountOp,
-        "v1:i0886",
+        "v2:i0886",
         CountedBarrier {
             arrive: true,
             aligned: true
         }
     );
-    register!(MbarrierInitSharedOp, "v1:i0097", BarrierInit);
-    register!(MbarrierInvalSharedOp, "v1:i0100", BarrierInval);
-    register!(MbarrierArriveSharedOp, "v1:i0098", BarrierArrive);
+    register!(MbarrierInitSharedOp, "v2:i0097", BarrierInit);
+    register!(MbarrierInvalSharedOp, "v2:i0100", BarrierInval);
+    register!(MbarrierArriveSharedOp, "v2:i0098", BarrierArrive);
     register!(
         MbarrierArriveExpectTxSharedOp,
-        "v1:i0306",
+        "v2:i0306",
         ExpectTx { cluster: false }
     );
     register!(
         MbarrierArriveExpectTxClusterOp,
-        "v1:i0307",
+        "v2:i0307",
         ExpectTx { cluster: true }
     );
     register!(
         MbarrierTryWaitParitySharedOp,
-        "v1:i0310",
+        "v2:i0310",
         WaitParity {
             cluster: false,
             relaxed: false
@@ -181,7 +181,7 @@ pub fn register_nvvm_cluster_pack(
     );
     register!(
         MbarrierTryWaitParityClusterOp,
-        "v1:i0311",
+        "v2:i0311",
         WaitParity {
             cluster: true,
             relaxed: false
@@ -189,44 +189,44 @@ pub fn register_nvvm_cluster_pack(
     );
     register!(
         MbarrierArriveClusterOp,
-        "v1:i0308",
+        "v2:i0308",
         RemoteArrive { relaxed: false }
     );
     register!(
         MbarrierArriveClusterRelaxedOp,
-        "v1:i1040",
+        "v2:i1040",
         RemoteArrive { relaxed: true }
     );
     register!(
         MbarrierTryWaitParityClusterRelaxedOp,
-        "v1:i1041",
+        "v2:i1041",
         WaitParity {
             cluster: true,
             relaxed: true
         }
     );
-    register!(MapaSharedClusterOp, "v1:i0320", MapShared);
-    register!(ElectSyncOp, "v1:i0367", Elect);
-    register!(PrefetchTensorMapOp, "v1:i0887", Prefetch);
+    register!(MapaSharedClusterOp, "v2:i0320", MapShared);
+    register!(ElectSyncOp, "v2:i0367", Elect);
+    register!(PrefetchTensorMapOp, "v2:i0887", Prefetch);
     register!(
         CpAsyncBulkTensorG2sTile2dMulticastCg2Op,
-        "v1:i0331",
+        "v2:i0331",
         TmaLoadCg2
     );
-    register!(CpAsyncBulkTensorS2gTile2dOp, "v1:i0336", TmaStore);
+    register!(CpAsyncBulkTensorS2gTile2dOp, "v2:i0336", TmaStore);
     register!(
         CpAsyncBulkCommitGroupOp,
-        "v1:i0340",
+        "v2:i0340",
         NoOperands("nvvm.cp.async.bulk.commit.group")
     );
     register!(
         CpAsyncBulkWaitGroupOp,
-        "v1:i0341",
+        "v2:i0341",
         WaitGroup { read: false }
     );
     register!(
         CpAsyncBulkWaitGroupReadOp,
-        "v1:i0342",
+        "v2:i0342",
         WaitGroup { read: true }
     );
     Ok(())
@@ -237,7 +237,7 @@ pub(crate) fn register_diag_cluster_ops(
     registry: &mut TranslationRegistry,
 ) -> Result<(), TranslationError> {
     registry.register_operation::<Barrier0Op>(Recipe {
-        marker: "v1:i0034",
+        marker: "v2:i0034",
         kind: Kind::NoOperands("nvvm.barrier"),
         verify: |ctx, source| {
             Barrier0Op::new(source)
@@ -685,12 +685,12 @@ impl OperationTranslation for ClusterBarrierTranslation {
             .ok_or("missing cluster barrier mode")?;
         use ClusterBarrierModeAttr::*;
         let (marker, name, aligned) = match *mode {
-            Arrive => ("v1:i0277", "nvvm.cluster.arrive", false),
-            ArriveAligned => ("v1:i0278", "nvvm.cluster.arrive", true),
-            ArriveRelaxed => ("v1:i0279", "nvvm.cluster.arrive.relaxed", false),
-            ArriveRelaxedAligned => ("v1:i0280", "nvvm.cluster.arrive.relaxed", true),
-            Wait => ("v1:i0281", "nvvm.cluster.wait", false),
-            WaitAligned => ("v1:i0282", "nvvm.cluster.wait", true),
+            Arrive => ("v2:i0277", "nvvm.cluster.arrive", false),
+            ArriveAligned => ("v2:i0278", "nvvm.cluster.arrive", true),
+            ArriveRelaxed => ("v2:i0279", "nvvm.cluster.arrive.relaxed", false),
+            ArriveRelaxedAligned => ("v2:i0280", "nvvm.cluster.arrive.relaxed", true),
+            Wait => ("v2:i0281", "nvvm.cluster.wait", false),
+            WaitAligned => ("v2:i0282", "nvvm.cluster.wait", true),
         };
         check_marker(&mut input, marker)?;
         signature(&input, &[], &[])?;
@@ -1065,7 +1065,7 @@ mod tests {
     #[test]
     fn descriptor_prefetch_is_native_and_rejects_shared_storage() {
         let mut fixture = Fixture::new();
-        fixture.append::<PrefetchTensorMapOp>("v1:i0887", vec![fixture.arg(0)], vec![]);
+        fixture.append::<PrefetchTensorMapOp>("v2:i0887", vec![fixture.arg(0)], vec![]);
         let text = fixture.render().unwrap();
         assert!(text.contains("\"nvvm.prefetch\"(%v0)"), "{text}");
         assert!(text.contains("tensormap = unit"), "{text}");
@@ -1075,7 +1075,7 @@ mod tests {
         );
         for argument in [1, 2] {
             let mut fixture = Fixture::new();
-            fixture.append::<PrefetchTensorMapOp>("v1:i0887", vec![fixture.arg(argument)], vec![]);
+            fixture.append::<PrefetchTensorMapOp>("v2:i0887", vec![fixture.arg(argument)], vec![]);
             assert!(fixture.render().is_err());
         }
     }
@@ -1086,7 +1086,7 @@ mod tests {
         for argument in [0, 1] {
             let mut fixture = Fixture::new();
             fixture.append::<MbarrierInvalSharedOp>(
-                "v1:i0100",
+                "v2:i0100",
                 vec![fixture.arg(argument)],
                 vec![],
             );
@@ -1099,15 +1099,15 @@ mod tests {
             assert!(!text.contains("cuda_oxide_intrinsic_marker"), "{text}");
         }
         let mut fixture = Fixture::new();
-        fixture.append::<MbarrierInvalSharedOp>("v1:i0097", vec![fixture.arg(1)], vec![]);
+        fixture.append::<MbarrierInvalSharedOp>("v2:i0097", vec![fixture.arg(1)], vec![]);
         assert!(
             fixture
                 .render()
                 .unwrap_err()
-                .contains("expected intrinsic marker v1:i0100")
+                .contains("expected intrinsic marker v2:i0100")
         );
         let mut fixture = Fixture::new();
-        fixture.append::<MbarrierInvalSharedOp>("v1:i0100", vec![fixture.arg(2)], vec![]);
+        fixture.append::<MbarrierInvalSharedOp>("v2:i0100", vec![fixture.arg(2)], vec![]);
         assert!(fixture.render().is_err());
     }
 
@@ -1117,10 +1117,10 @@ mod tests {
         let mut fixture = Fixture::new();
         let id = fixture.constant(3, false);
         let count = fixture.constant(128, false);
-        fixture.append::<BarrierCtaSyncCountOp>("v1:i0883", vec![id, count], vec![]);
-        fixture.append::<BarrierCtaSyncAlignedCountOp>("v1:i0884", vec![id, count], vec![]);
-        fixture.append::<BarrierCtaArriveCountOp>("v1:i0885", vec![id, count], vec![]);
-        fixture.append::<BarrierCtaArriveAlignedCountOp>("v1:i0886", vec![id, count], vec![]);
+        fixture.append::<BarrierCtaSyncCountOp>("v2:i0883", vec![id, count], vec![]);
+        fixture.append::<BarrierCtaSyncAlignedCountOp>("v2:i0884", vec![id, count], vec![]);
+        fixture.append::<BarrierCtaArriveCountOp>("v2:i0885", vec![id, count], vec![]);
+        fixture.append::<BarrierCtaArriveAlignedCountOp>("v2:i0886", vec![id, count], vec![]);
         let text = fixture.render().unwrap();
         assert_eq!(
             text.matches("\"nvvm.barrier.cta.sync\"").count(),
@@ -1145,18 +1145,18 @@ mod tests {
     #[test]
     fn sync_threads_becomes_the_plain_cta_barrier() {
         let mut fixture = Fixture::new();
-        fixture.append::<Barrier0Op>("v1:i0034", vec![], vec![]);
+        fixture.append::<Barrier0Op>("v2:i0034", vec![], vec![]);
         let text = fixture.render_diag().unwrap();
         assert_eq!(text.matches("\"nvvm.barrier\"()").count(), 1, "{text}");
         assert!(!text.contains("\"nvvm.barrier.cta."), "{text}");
 
         let mut wrong_identity = Fixture::new();
-        wrong_identity.append::<Barrier0Op>("v1:i0883", vec![], vec![]);
+        wrong_identity.append::<Barrier0Op>("v2:i0883", vec![], vec![]);
         assert!(
             wrong_identity
                 .render_diag()
                 .unwrap_err()
-                .contains("expected intrinsic marker v1:i0034")
+                .contains("expected intrinsic marker v2:i0034")
         );
     }
 
@@ -1166,12 +1166,12 @@ mod tests {
         for (mode, marker, name) in [
             (
                 ClusterBarrierModeAttr::ArriveRelaxed,
-                "v1:i0279",
+                "v2:i0279",
                 "nvvm.cluster.arrive.relaxed",
             ),
             (
                 ClusterBarrierModeAttr::Wait,
-                "v1:i0281",
+                "v2:i0281",
                 "nvvm.cluster.wait",
             ),
         ] {
@@ -1182,7 +1182,7 @@ mod tests {
             assert!(text.contains(name), "{text}");
         }
         let mut fixture = Fixture::new();
-        let op = fixture.append::<ClusterBarrierOp>("v1:i0281", vec![], vec![]);
+        let op = fixture.append::<ClusterBarrierOp>("v2:i0281", vec![], vec![]);
         ClusterBarrierOp::new(op).set_attr_nvvm_cluster_barrier_mode(
             &fixture.ctx,
             ClusterBarrierModeAttr::ArriveRelaxed,
@@ -1191,7 +1191,7 @@ mod tests {
             fixture
                 .render()
                 .unwrap_err()
-                .contains("expected intrinsic marker v1:i0279")
+                .contains("expected intrinsic marker v2:i0279")
         );
     }
 
@@ -1200,16 +1200,16 @@ mod tests {
     fn barrier_wait_returns_predicate_and_preserves_cluster_acquire() {
         let mut fixture = Fixture::new();
         fixture.append::<MbarrierTryWaitParityClusterOp>(
-            "v1:i0311",
+            "v2:i0311",
             vec![fixture.arg(1), fixture.arg(3)],
             vec![fixture.types[7]],
         );
         fixture.append::<MbarrierArriveExpectTxClusterOp>(
-            "v1:i0307",
+            "v2:i0307",
             vec![fixture.arg(1), fixture.arg(3)],
             vec![fixture.types[6]],
         );
-        fixture.append::<MbarrierArriveClusterOp>("v1:i0308", vec![fixture.arg(6)], vec![]);
+        fixture.append::<MbarrierArriveClusterOp>("v2:i0308", vec![fixture.arg(6)], vec![]);
         let text = fixture.render().unwrap();
         assert!(text.contains("\"nvvm.mbarrier.wait.parity\""), "{text}");
         assert!(text.contains("kind = #nvvm.mbar_wait<try>"), "{text}");
@@ -1227,9 +1227,9 @@ mod tests {
     #[test]
     fn relaxed_cluster_arrival_and_wait_keep_scope_without_acquire_release() {
         let mut fixture = Fixture::new();
-        fixture.append::<MbarrierArriveClusterRelaxedOp>("v1:i1040", vec![fixture.arg(6)], vec![]);
+        fixture.append::<MbarrierArriveClusterRelaxedOp>("v2:i1040", vec![fixture.arg(6)], vec![]);
         fixture.append::<MbarrierTryWaitParityClusterRelaxedOp>(
-            "v1:i1041",
+            "v2:i1041",
             vec![fixture.arg(1), fixture.arg(3)],
             vec![fixture.types[7]],
         );
@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn restricted_acquire_fence_retains_shared_only_ordering() {
         let mut fixture = Fixture::new();
-        fixture.append::<FenceAcquireSharedClusterClusterOp>("v1:i1042", vec![], vec![]);
+        fixture.append::<FenceAcquireSharedClusterClusterOp>("v2:i1042", vec![], vec![]);
         let text = fixture.render().unwrap();
         assert!(text.contains("\"nvvm.fence.sync_restrict\""), "{text}");
         assert!(text.contains("order = #nvvm.mem_order<acquire>"), "{text}");
@@ -1264,7 +1264,7 @@ mod tests {
     fn elect_preserves_both_lane_and_predicate_results() {
         let mut fixture = Fixture::new();
         fixture.append::<ElectSyncOp>(
-            "v1:i0367",
+            "v2:i0367",
             vec![fixture.arg(3)],
             vec![fixture.types[3], fixture.types[7]],
         );
@@ -1281,7 +1281,7 @@ mod tests {
         let mut fixture = Fixture::new();
         let zero = fixture.constant(0, true);
         fixture.append::<CpAsyncBulkTensorG2sTile2dMulticastCg2Op>(
-            "v1:i0331",
+            "v2:i0331",
             vec![
                 fixture.arg(1),
                 fixture.arg(2),
@@ -1294,7 +1294,7 @@ mod tests {
             vec![],
         );
         fixture.append::<CpAsyncBulkTensorS2gTile2dOp>(
-            "v1:i0336",
+            "v2:i0336",
             vec![
                 fixture.arg(1),
                 fixture.arg(0),
@@ -1338,7 +1338,7 @@ mod tests {
                 operands.pop();
             }
             fixture.append::<CpAsyncBulkTensorG2sTile2dMulticastCg2Op>(
-                "v1:i0331",
+                "v2:i0331",
                 operands,
                 vec![],
             );
@@ -1360,7 +1360,7 @@ mod tests {
         for group in [0, 1, 7, 8] {
             let mut fixture = Fixture::new();
             let count = fixture.constant(group, false);
-            fixture.append::<CpAsyncBulkWaitGroupReadOp>("v1:i0342", vec![count], vec![]);
+            fixture.append::<CpAsyncBulkWaitGroupReadOp>("v2:i0342", vec![count], vec![]);
             let result = fixture.render();
             if group <= 7 {
                 let text = result.unwrap();
@@ -1371,7 +1371,7 @@ mod tests {
             }
         }
         let mut fixture = Fixture::new();
-        fixture.append::<CpAsyncBulkWaitGroupReadOp>("v1:i0342", vec![fixture.arg(3)], vec![]);
+        fixture.append::<CpAsyncBulkWaitGroupReadOp>("v2:i0342", vec![fixture.arg(3)], vec![]);
         assert!(fixture.render().unwrap_err().contains("constant in 0..=7"));
     }
 }

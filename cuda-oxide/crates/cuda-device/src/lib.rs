@@ -12,6 +12,30 @@ extern crate self as cuda_device;
 
 pub use cuda_repr::DeviceRepr;
 
+/// Wave size (threads per wave/warp).
+///
+/// - NVIDIA CUDA: 32 threads per warp
+/// - MetaX MXMACA: 64 threads per wave
+///
+/// This constant is used by `warp::warp_id()` and cooperative groups to
+/// compute wave-level indices. `cargo oxide` defines the
+/// `cuda_oxide_target_maca` cfg when building device code for the MetaX
+/// backend, selecting the hardware-correct value at compile time.
+#[cfg(cuda_oxide_target_maca)]
+pub const WAVE_SIZE: u32 = 64;
+
+/// Wave size (threads per wave/warp); see the MACA variant above.
+#[cfg(not(cuda_oxide_target_maca))]
+pub const WAVE_SIZE: u32 = 32;
+
+/// Participation mask for one hardware wave.
+///
+/// 64 bits wide on every target so kernel source is portable: on NVIDIA
+/// (wave = 32) only the low 32 bits are meaningful and the lowering
+/// truncates to the hardware's 32-bit mask registers; on MetaX C500 all
+/// 64 bits are used.
+pub type WaveMask = u64;
+
 pub use cuda_macros::{
     cluster_launch, constant, convergent, cooperative_launch, cuda_module, device, gpu_printf,
     kernel, launch_bounds, launch_contract, programmatic_dependent_launch, ptx_asm, pure, readonly,

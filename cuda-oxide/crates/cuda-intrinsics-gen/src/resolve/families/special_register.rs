@@ -913,9 +913,15 @@ pub(in crate::resolve) fn validate_sreg_policy(
         "u64" => "i64",
         _ => unreachable!(),
     };
+    // MetaX's fork widens the lane masks to the 64-bit WaveMask API while the
+    // PTX instruction still returns b32; the lowering zero-extends it.
+    let widened_lanemask = policy.id.starts_with("lanemask_")
+        && policy.rust_result == "u64"
+        && policy.llvm_results == ["i32"]
+        && policy.ptx_result == "u32";
     ensure!(
-        policy.llvm_results == [expected_llvm_result]
-            && policy.ptx_result == policy.rust_result
+        (policy.llvm_results == [expected_llvm_result] && policy.ptx_result == policy.rust_result
+            || widened_lanemask)
             && policy.lowering == "direct_nvvm",
         "{} has a signature or lowering outside the scalar direct-NVVM sreg recipe",
         policy.id
@@ -1392,7 +1398,7 @@ pub(in crate::resolve) fn validate_lanemask_policy(
         policy.rust_module == "sreg"
             && policy.rust_name == policy.id
             && policy.rust_arguments.is_empty()
-            && policy.rust_result == "u32"
+            && policy.rust_result == "u64"
             && policy.safe
             && policy.must_use
             && policy

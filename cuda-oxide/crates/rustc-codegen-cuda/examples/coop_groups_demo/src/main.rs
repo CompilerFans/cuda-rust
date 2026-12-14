@@ -39,7 +39,7 @@ use cuda_host::{cuda_launch, cuda_module};
 
 /// Each thread writes the warp's `active_mask()` (full warp → 0xFFFFFFFF).
 #[kernel]
-pub fn test_active_mask(mut out: DisjointSlice<u32>) {
+pub fn test_active_mask(mut out: DisjointSlice<u64>) {
     let gid = thread::index_1d();
     let mask = warp::active_mask();
     if let Some(slot) = out.get_mut(gid) {
@@ -51,11 +51,11 @@ pub fn test_active_mask(mut out: DisjointSlice<u32>) {
 /// `value`. With `value = lane / 4` the warp is partitioned into 8 buckets
 /// of 4 contiguous lanes each, so every thread should see `0xF << (group*4)`.
 #[kernel]
-pub fn test_match_any(mut out: DisjointSlice<u32>) {
+pub fn test_match_any(mut out: DisjointSlice<u64>) {
     let gid = thread::index_1d();
     let lane = warp::lane_id();
     let value: u32 = lane / 4;
-    let mask = warp::match_any_sync(u32::MAX, value);
+    let mask = warp::match_any_sync(u64::MAX, value);
     if let Some(slot) = out.get_mut(gid) {
         *slot = mask;
     }
@@ -63,9 +63,9 @@ pub fn test_match_any(mut out: DisjointSlice<u32>) {
 
 /// All lanes use the same value, so `match_all_sync` returns the full mask.
 #[kernel]
-pub fn test_match_all(mut out: DisjointSlice<u32>) {
+pub fn test_match_all(mut out: DisjointSlice<u64>) {
     let gid = thread::index_1d();
-    let mask = warp::match_all_sync(u32::MAX, 42u32);
+    let mask = warp::match_all_sync(u64::MAX, 42u32);
     if let Some(slot) = out.get_mut(gid) {
         *slot = mask;
     }
@@ -205,22 +205,22 @@ mod grid_sync_kernels {
 /// Check the full-warp fast path for typed ballot and match collectives.
 /// With `predicate = lane_id() & 1`, every lane should report `0xAAAAAAAA`.
 #[kernel]
-pub fn test_typed_warp32_ballot(mut out: DisjointSlice<u32>) {
+pub fn test_typed_warp32_ballot(mut out: DisjointSlice<u64>) {
     let gid = thread::index_1d();
     let warp_tile = this_thread_block().tiled_partition::<32>();
     let rank = warp_tile.thread_rank();
     let mask = warp_tile.ballot((warp::lane_id() & 1) != 0);
-    let expected_match = 0xFu32 << ((rank / 4) * 4);
+    let expected_match = 0xFu64 << ((rank / 4) * 4);
 
     let ok = (warp_tile.match_any(rank / 4) == expected_match)
         & (warp_tile.match_any_i64(((rank / 4) as u64) << 40) == expected_match)
-        & (warp_tile.match_all(42) == u32::MAX)
-        & (warp_tile.match_all_i64(42u64 << 40) == u32::MAX)
+        & (warp_tile.match_all(42) == 0xFFFF_FFFFu64)
+        & (warp_tile.match_all_i64(42u64 << 40) == 0xFFFF_FFFFu64)
         & (warp_tile.match_all(rank) == 0)
         & (warp_tile.match_all_i64((rank as u64) << 40) == 0);
 
     if let Some(slot) = out.get_mut(gid) {
-        *slot = if ok { mask } else { u32::MAX };
+        *slot = if ok { mask } else { u32::MAX as u64 };
     }
 }
 
@@ -228,7 +228,7 @@ pub fn test_typed_warp32_ballot(mut out: DisjointSlice<u32>) {
 /// `k` is set iff the lane at tile-rank `k` had `predicate == true`.
 /// With `predicate = lane_id() & 1` every tile should see `0xAAAA`.
 #[kernel]
-pub fn test_typed_warp16_ballot(mut out: DisjointSlice<u32>) {
+pub fn test_typed_warp16_ballot(mut out: DisjointSlice<u64>) {
     let gid = thread::index_1d();
     let tile = this_thread_block().tiled_partition::<16>();
     let mask = tile.ballot((warp::lane_id() & 1) != 0);
@@ -247,7 +247,7 @@ pub fn test_typed_warp16_shfl(mut out: DisjointSlice<u32>) {
     tile.sync();
     let broadcast = tile.shfl(lane, 0);
     let rank = tile.thread_rank();
-    let expected_match = 0xFu32 << ((rank / 4) * 4);
+    let expected_match = 0xFu64 << ((rank / 4) * 4);
 
     let tile_ok = (tile.shfl_xor(lane, 1) == (lane ^ 1))
         & (tile.shfl_xor(lane, 16) == lane)
@@ -275,7 +275,7 @@ pub fn test_typed_warp16_shfl(mut out: DisjointSlice<u32>) {
     let coalesced_ok = if lane & 1 == 0 {
         let group = coalesced_threads();
         let group_rank = group.thread_rank();
-        let expected_match = 0xFu32 << ((group_rank / 4) * 4);
+        let expected_match = 0xFu64 << ((group_rank / 4) * 4);
 
         (group.ballot((lane & 2) != 0) == 0xAAAA)
             & (group.match_any(group_rank / 4) == expected_match)
@@ -778,7 +778,7 @@ fn main() {
 
     // --- active_mask ---
     println!("--- active_mask() ---");
-    let mut out = DeviceBuffer::<u32>::zeroed(&stream, N).unwrap();
+    let mut out = DeviceBuffer::<u64>::zeroed(&stream, N).unwrap();
     // SAFETY: `slice_mut(out)` is the (ptr, len) pair for `test_active_mask`'s single
     // slice parameter (see the #[kernel] fn above); `out` is a live DeviceBuffer.
     unsafe {
@@ -792,7 +792,7 @@ fn main() {
     }
     .expect("test_active_mask launch failed");
     let host = out.to_host_vec(&stream).unwrap();
-    let ok = host.iter().all(|&m| m == u32::MAX);
+    let ok = host.iter().all(|&m| m == u32::MAX as u64);
     println!(
         "  every lane saw 0xFFFFFFFF: {}",
         if ok { "yes" } else { "NO" }
@@ -800,7 +800,7 @@ fn main() {
 
     // --- match_any_sync ---
     println!("\n--- match_any_sync(value = lane / 4) ---");
-    let mut out = DeviceBuffer::<u32>::zeroed(&stream, N).unwrap();
+    let mut out = DeviceBuffer::<u64>::zeroed(&stream, N).unwrap();
     // SAFETY: `slice_mut(out)` is the (ptr, len) pair for `test_match_any`'s single
     // slice parameter (see the #[kernel] fn above); `out` is a live DeviceBuffer.
     unsafe {
@@ -816,7 +816,7 @@ fn main() {
     let host = out.to_host_vec(&stream).unwrap();
     let ok = host.iter().enumerate().all(|(i, &m)| {
         let group = (i % 32) / 4;
-        m == 0xF << (group * 4)
+        m == 0xFu64 << (group * 4)
     });
     println!(
         "  every lane saw its 4-bucket mask: {}",
@@ -825,7 +825,7 @@ fn main() {
 
     // --- match_all_sync ---
     println!("\n--- match_all_sync(constant) ---");
-    let mut out = DeviceBuffer::<u32>::zeroed(&stream, N).unwrap();
+    let mut out = DeviceBuffer::<u64>::zeroed(&stream, N).unwrap();
     // SAFETY: `slice_mut(out)` is the (ptr, len) pair for `test_match_all`'s single
     // slice parameter (see the #[kernel] fn above); `out` is a live DeviceBuffer.
     unsafe {
@@ -839,7 +839,7 @@ fn main() {
     }
     .expect("test_match_all launch failed");
     let host = out.to_host_vec(&stream).unwrap();
-    let ok = host.iter().all(|&m| m == u32::MAX);
+    let ok = host.iter().all(|&m| m == u32::MAX as u64);
     println!(
         "  every lane saw 0xFFFFFFFF: {}",
         if ok { "yes" } else { "NO" }
@@ -950,7 +950,7 @@ fn main() {
 
     // --- WarpTile<32>::ballot ---
     println!("\n--- WarpTile<32>::ballot(lane_id & 1) ---");
-    let mut out = DeviceBuffer::<u32>::zeroed(&stream, N).unwrap();
+    let mut out = DeviceBuffer::<u64>::zeroed(&stream, N).unwrap();
     // SAFETY: `slice_mut(out)` is the (ptr, len) pair for `test_typed_warp32_ballot`'s single
     // slice parameter (see the #[kernel] fn above); `out` is a live DeviceBuffer.
     unsafe {
@@ -976,7 +976,7 @@ fn main() {
 
     // --- WarpTile<16>::ballot ---
     println!("\n--- WarpTile<16>::ballot(lane_id & 1) ---");
-    let mut out = DeviceBuffer::<u32>::zeroed(&stream, N).unwrap();
+    let mut out = DeviceBuffer::<u64>::zeroed(&stream, N).unwrap();
     // SAFETY: `slice_mut(out)` is the (ptr, len) pair for `test_typed_warp16_ballot`'s single
     // slice parameter (see the #[kernel] fn above); `out` is a live DeviceBuffer.
     unsafe {

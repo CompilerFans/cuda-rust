@@ -42,6 +42,8 @@ pub enum PipelineError {
     TargetSelection { target: String, reason: String },
     /// PTX generation via `llc` failed.
     PtxGeneration(String),
+    /// MXMACA device-binary generation via `mxcc` failed.
+    MacaGeneration(String),
     /// The requested LLVM middle-end optimization failed.
     Optimization(String),
 }
@@ -86,6 +88,9 @@ impl std::fmt::Display for PipelineError {
             Self::BackendB(msg) => write!(f, "CUTLASS MLIR backend failed: {msg}"),
             Self::TargetSelection { reason, .. } => write!(f, "{reason}"),
             Self::PtxGeneration(msg) => write!(f, "PTX generation failed: {}", msg),
+            Self::MacaGeneration(msg) => {
+                write!(f, "MXMACA device-binary generation failed: {msg}")
+            }
             Self::Optimization(msg) => write!(f, "LLVM optimization failed: {msg}"),
         }
     }

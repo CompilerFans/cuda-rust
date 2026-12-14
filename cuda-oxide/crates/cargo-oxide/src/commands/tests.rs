@@ -493,7 +493,7 @@ fn generated_file_cleanup_preserves_ltoir_cubin_cache() {
         unique
     ));
     std::fs::create_dir_all(&root).unwrap();
-    for extension in ["ptx", "ll", "ltoir", "cubin", "target"] {
+    for extension in ["ptx", "ll", "ltoir", "cubin", "target", "devbin"] {
         std::fs::write(root.join(format!("my_kernel.{extension}")), b"stale").unwrap();
     }
     let cached_cubin = root.join(".oxide-artifacts/ltoir-cubin-cache/v1/entries/key/image.cubin");
@@ -502,7 +502,7 @@ fn generated_file_cleanup_preserves_ltoir_cubin_cache() {
 
     clean_generated_files(&root, "my-kernel");
 
-    for extension in ["ptx", "ll", "ltoir", "cubin", "target"] {
+    for extension in ["ptx", "ll", "ltoir", "cubin", "target", "devbin"] {
         assert!(!root.join(format!("my_kernel.{extension}")).exists());
     }
     assert_eq!(
@@ -1769,6 +1769,7 @@ fn pipeline_diagnostics_have_a_distinct_device_fingerprint() {
         false,
         Some("sm_86"),
         None,
+        "cuda",
         &materialization,
     );
     let pipeline = pipeline_codegen_fingerprint(
@@ -2061,6 +2062,7 @@ fn test_passthrough_defers_profile_flags_to_cargo_and_keeps_invariants() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -2632,6 +2634,7 @@ fn passthrough_command_preserves_argv_and_cli_overrides_config_defaults() {
         device_codegen_crate: Some("gpu-kernels, math_gpu"),
         device_cfgs: &device_cfgs,
         no_fmad: false,
+        target_backend: Some("maca"),
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -2672,6 +2675,10 @@ fn passthrough_command_preserves_argv_and_cli_overrides_config_defaults() {
     assert_eq!(
         command_env(&cmd, "CUDA_OXIDE_TARGET").as_deref(),
         Some("sm_90")
+    );
+    assert_eq!(
+        command_env(&cmd, TARGET_BACKEND_ENV).as_deref(),
+        Some("maca")
     );
     assert_eq!(
         command_env(&cmd, "CUDA_OXIDE_VERBOSE").as_deref(),
@@ -2716,6 +2723,7 @@ fn build_passthrough_debug_assertions_select_the_wrapper_profile() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -2763,6 +2771,7 @@ fn build_and_test_passthrough_share_rustflags() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -2860,6 +2869,7 @@ fn profile_pins_stay_on_the_base_profiles() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -2925,6 +2935,7 @@ fn custom_profile_pins_travel_as_config_arguments() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3061,6 +3072,7 @@ fn passthrough_command_accepts_empty_cargo_args() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3089,6 +3101,7 @@ fn architecture_and_output_mode_do_not_change_global_rustflags() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3237,6 +3250,7 @@ device-owner = { path = "../device-owner" }
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3413,6 +3427,7 @@ fn release_build_and_test_reuse_each_others_dependencies() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3485,6 +3500,7 @@ overflow-checks = true
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3544,6 +3560,52 @@ fn owner_filter_resolution_is_normalized_and_has_explicit_precedence() {
 }
 
 #[test]
+fn target_backend_resolution_uses_cli_then_environment_then_config() {
+    assert_eq!(
+        resolve_target_backend(Some("cuda"), Some("maca"), Some("maca")).unwrap(),
+        "cuda"
+    );
+    assert_eq!(
+        resolve_target_backend(None, Some("MACA"), Some("cuda")).unwrap(),
+        "maca"
+    );
+    assert_eq!(
+        resolve_target_backend(None, None, Some("maca")).unwrap(),
+        "maca"
+    );
+    assert_eq!(resolve_target_backend(None, None, None).unwrap(), "cuda");
+    assert!(resolve_target_backend(None, Some("hip"), None).is_err());
+}
+
+#[test]
+fn target_backend_env_does_not_replace_codegen_backend_path() {
+    let mut cmd = Command::new("cargo");
+    cmd.env("CUDA_OXIDE_BACKEND", "/tmp/librustc_codegen_cuda.so");
+    apply_target_backend(&mut cmd, "maca");
+
+    assert_eq!(
+        command_env(&cmd, "CUDA_OXIDE_BACKEND").as_deref(),
+        Some("/tmp/librustc_codegen_cuda.so")
+    );
+    assert_eq!(
+        command_env(&cmd, TARGET_BACKEND_ENV).as_deref(),
+        Some("maca")
+    );
+}
+
+#[test]
+fn metadata_interop_rejects_maca_target_backend() {
+    assert!(validate_interop_target_backend("cuda").is_ok());
+    assert!(validate_interop_target_backend("maca").is_err());
+}
+
+#[test]
+fn compute_sanitizer_rejects_maca_target_backend() {
+    assert!(validate_sanitize_target_backend("cuda").is_ok());
+    assert!(validate_sanitize_target_backend("maca").is_err());
+}
+
+#[test]
 fn passthrough_fingerprint_tracks_output_affecting_settings() {
     let ctx = test_context(OxideConfig::default());
     let base = CargoPassthroughOptions {
@@ -3555,6 +3617,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3566,6 +3629,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
         &base,
         None,
         Some("sm_80"),
+        "cuda",
         &MaterializationMode::default(),
         &inherited_env,
     );
@@ -3601,6 +3665,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &arch,
             None,
             Some("sm_90"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
         )
@@ -3612,6 +3677,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &emit,
             None,
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
         )
@@ -3623,6 +3689,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &no_fmad,
             None,
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
         )
@@ -3634,6 +3701,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &unchecked_indexing,
             None,
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
         )
@@ -3645,6 +3713,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &base,
             Some("gpu_kernel"),
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
         )
@@ -3656,8 +3725,46 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &base,
             None,
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             &inherited_env,
+        )
+    );
+    assert_ne!(
+        base_hash,
+        passthrough_codegen_fingerprint_with_env(
+            &ctx,
+            &base,
+            None,
+            Some("sm_80"),
+            "maca",
+            &MaterializationMode::default(),
+            &inherited_env,
+        )
+    );
+
+    let mut sdk_a = inherited_env.clone();
+    sdk_a.insert("MACA_PATH".to_string(), b"/opt/maca-a".to_vec());
+    let mut sdk_b = inherited_env.clone();
+    sdk_b.insert("MACA_PATH".to_string(), b"/opt/maca-b".to_vec());
+    assert_ne!(
+        passthrough_codegen_fingerprint_with_env(
+            &ctx,
+            &base,
+            None,
+            Some("xcore1000"),
+            "maca",
+            &MaterializationMode::default(),
+            &sdk_a,
+        ),
+        passthrough_codegen_fingerprint_with_env(
+            &ctx,
+            &base,
+            None,
+            Some("xcore1000"),
+            "maca",
+            &MaterializationMode::default(),
+            &sdk_b,
         )
     );
     let materialized = MaterializationMode {
@@ -3673,6 +3780,7 @@ fn passthrough_fingerprint_tracks_output_affecting_settings() {
             &base,
             None,
             Some("sm_80"),
+            "cuda",
             &materialized,
             &inherited_env,
         ),
@@ -3692,6 +3800,7 @@ fn passthrough_fingerprint_tracks_the_managed_cutlass_library_digest() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3714,6 +3823,7 @@ fn passthrough_fingerprint_tracks_the_managed_cutlass_library_digest() {
             &opts,
             None,
             Some("sm_120a"),
+            "cuda",
             &MaterializationMode::default(),
             environment,
         )
@@ -3766,6 +3876,7 @@ fn passthrough_fingerprint_tracks_explicit_cutlass_library_content() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3785,6 +3896,7 @@ fn passthrough_fingerprint_tracks_explicit_cutlass_library_content() {
             &opts,
             None,
             Some("sm_120a"),
+            "cuda",
             &MaterializationMode::default(),
             environment,
         )
@@ -3799,6 +3911,65 @@ fn passthrough_fingerprint_tracks_explicit_cutlass_library_content() {
 }
 
 #[test]
+fn passthrough_fingerprint_tracks_mxcc_rebuild_at_same_sdk_path() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time before unix epoch")
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "cargo_oxide_mxcc_fingerprint_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    let mxcc = root.join("mxgpu_llvm/bin/mxcc");
+    std::fs::create_dir_all(mxcc.parent().unwrap()).unwrap();
+    std::fs::write(&mxcc, b"first").unwrap();
+
+    let ctx = test_context(OxideConfig::default());
+    let opts = CargoPassthroughOptions {
+        verbose: false,
+        emit_nvvm_ir: false,
+        arch: Some("xcore1000"),
+        features: None,
+        cargo_target_dir: None,
+        device_codegen_crate: None,
+        device_cfgs: &[],
+        no_fmad: false,
+        target_backend: Some("maca"),
+        unchecked_indexing: false,
+        materialize_cubin: false,
+        device_debug: DeviceDebug::Off,
+        debug_assertions: false,
+    };
+    let inherited_env = BTreeMap::from([(
+        "MACA_PATH".to_string(),
+        root.to_string_lossy().into_owned().into_bytes(),
+    )]);
+    let before = passthrough_codegen_fingerprint_with_env(
+        &ctx,
+        &opts,
+        None,
+        Some("xcore1000"),
+        "maca",
+        &MaterializationMode::default(),
+        &inherited_env,
+    );
+    std::fs::write(&mxcc, b"second-build-is-larger").unwrap();
+    let after = passthrough_codegen_fingerprint_with_env(
+        &ctx,
+        &opts,
+        None,
+        Some("xcore1000"),
+        "maca",
+        &MaterializationMode::default(),
+        &inherited_env,
+    );
+
+    assert_ne!(before, after);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn passthrough_fingerprint_tracks_non_unicode_presence_switch_bytes() {
     let ctx = test_context(OxideConfig::default());
     let opts = CargoPassthroughOptions {
@@ -3810,6 +3981,7 @@ fn passthrough_fingerprint_tracks_non_unicode_presence_switch_bytes() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -3821,6 +3993,7 @@ fn passthrough_fingerprint_tracks_non_unicode_presence_switch_bytes() {
             &opts,
             None,
             Some("sm_80"),
+            "cuda",
             &MaterializationMode::default(),
             inherited_env,
         )
@@ -5964,6 +6137,7 @@ fn passthrough_fingerprint_separates_the_device_debug_policies() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,
@@ -5988,6 +6162,7 @@ fn passthrough_fingerprint_separates_the_device_debug_policies() {
             opts,
             None,
             None,
+            "cuda",
             &materialization,
             &inherited_env,
         )
@@ -7569,6 +7744,7 @@ fn passthrough_command_appends_the_target_table_after_the_flat_list() {
         device_codegen_crate: None,
         device_cfgs: &[],
         no_fmad: false,
+        target_backend: None,
         unchecked_indexing: false,
         materialize_cubin: false,
         device_debug: DeviceDebug::Off,

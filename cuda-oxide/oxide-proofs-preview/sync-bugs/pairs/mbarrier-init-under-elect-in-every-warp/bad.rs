@@ -86,14 +86,14 @@ mod kernels {
         // Step 3: one thread initializes the barriers and pre-arms `EMPTY`.
         // BUG: the election is not under a warp guard. One lane of EVERY warp runs this block:
         // eight threads initialize the barriers and eight arrives hit the count-1 `EMPTY`.
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
             mbarrier_init(&raw mut MBAR_FULL, 1);
             mbarrier_init(&raw mut MBAR_EMPTY, 1);
             mbarrier_init(&raw mut MBAR_MMA, 1);
             fence_proxy_async_shared_cta();
         }
         thread::sync_threads();
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
             let _ = mbarrier_arrive(&raw const MBAR_EMPTY); // pre-signal: buffer starts free
         }
         // Step 5: the MMA warp owns the TMEM accumulator.
@@ -106,8 +106,8 @@ mod kernels {
 
         // Producer: one elected thread drives the whole warp's TMA traffic.
         if warp_id == TMA_WARP {
-            warp::sync_mask(u32::MAX);
-            if warp::is_elected_sync(u32::MAX) {
+            warp::sync_mask(u64::MAX);
+            if warp::is_elected_sync(u64::MAX) {
                 let mut kt: u32 = 0;
                 let mut empty_parity: u32 = 0;
                 while kt < NUM_K_TILES {
@@ -129,8 +129,8 @@ mod kernels {
 
         // Consumer: one elected thread issues the MMAs for the whole warp.
         if warp_id == MMA_WARP {
-            warp::sync_mask(u32::MAX);
-            if warp::is_elected_sync(u32::MAX) {
+            warp::sync_mask(u64::MAX);
+            if warp::is_elected_sync(u64::MAX) {
                 let smem_a_off = cvta_generic_to_shared_offset(&raw const SMEM_A as *const u8);
                 let a_desc = Tcgen05SmemDescriptor::for_k_major(
                     smem_a_off,

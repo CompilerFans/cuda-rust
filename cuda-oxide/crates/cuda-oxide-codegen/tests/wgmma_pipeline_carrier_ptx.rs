@@ -202,6 +202,13 @@ fn find_ptxas() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("ptxas"))
 }
 
+fn ptxas_available() -> bool {
+    std::process::Command::new(find_ptxas())
+        .arg("--version")
+        .output()
+        .is_ok()
+}
+
 fn used_register_count(ptxas_stderr: &str) -> Option<u32> {
     ptxas_stderr.lines().find_map(|line| {
         let start = line.find("Used ")? + "Used ".len();
@@ -213,6 +220,12 @@ fn used_register_count(ptxas_stderr: &str) -> Option<u32> {
 
 #[test]
 fn bf16_wgmma_wait_group_one_keeps_two_accumulator_slots_without_spills() {
+    if !ptxas_available() {
+        eprintln!(
+            "skipping WGMMA pipeline PTX test: ptxas is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     let mut module = CodegenModule::new("wgmma_pipeline_carrier").unwrap();
     build_wgmma_pipeline_carrier_kernel(&mut module);
 

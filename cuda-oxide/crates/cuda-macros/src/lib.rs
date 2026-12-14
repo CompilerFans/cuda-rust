@@ -1106,7 +1106,7 @@ pub fn device(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     let mut total = x;
 ///     let mut offset = 16;
 ///     while offset > 0 {
-///         total += cuda_device::warp::shuffle_xor_f32_sync(u32::MAX, total, offset);
+///         total += cuda_device::warp::shuffle_xor_f32_sync(u64::MAX, total, offset);
 ///         offset /= 2;
 ///     }
 ///     total

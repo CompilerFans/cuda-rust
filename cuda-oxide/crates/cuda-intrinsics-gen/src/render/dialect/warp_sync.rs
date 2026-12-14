@@ -34,7 +34,7 @@ pub(in crate::render) fn render_dialect_elect(catalog: &CatalogFile, hash: &str)
         output.push_str("    pub fn new(op: Ptr<Operation>) -> Self { Self { op } }\n}\n\n");
         writeln!(output, "impl Verify for {} {{", record.dialect.op_type).unwrap();
         output.push_str(
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 1 || op.get_num_results() != 2 {\n            return verify_err!(op.loc(), \"nvvm.elect_sync requires one i32 operand and results [i32, i1]\");\n        }\n        if !is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32)\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), 32)\n            || !is_integer_width(ctx, op.get_result(1).get_type(ctx), 1)\n        {\n            return verify_err!(op.loc(), \"nvvm.elect_sync requires one i32 operand and results [i32, i1]\");\n        }\n        Ok(())\n    }\n}\n\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 1 || op.get_num_results() != 2 {\n            return verify_err!(op.loc(), \"nvvm.elect_sync requires one i64 operand and results [i32, i1]\");\n        }\n        if !(is_integer_width(ctx, op.get_operand(0).get_type(ctx), 64) || is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32))\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), 32)\n            || !is_integer_width(ctx, op.get_result(1).get_type(ctx), 1)\n        {\n            return verify_err!(op.loc(), \"nvvm.elect_sync requires one i64 operand and results [i32, i1]\");\n        }\n        Ok(())\n    }\n}\n\n",
         );
     }
     output.push_str(
@@ -128,12 +128,14 @@ pub(in crate::render) fn render_dialect_vote(catalog: &CatalogFile, hash: &str) 
     for record in vote_intrinsics(catalog) {
         let result_width = match record.vote.as_ref().unwrap().mode {
             VoteMode::All | VoteMode::Any | VoteMode::Uni => 1,
-            VoteMode::Ballot => 32,
+            VoteMode::Ballot => 64,
         };
-        let result_signedness = if result_width == 32 {
-            "Unsigned"
-        } else {
+        // Predicate results are signless i1 (Rust bool); wave masks are
+        // unsigned on both the 32-bit CUDA and 64-bit MXMACA APIs.
+        let result_signedness = if result_width == 1 {
             "Signless"
+        } else {
+            "Unsigned"
         };
         writeln!(output, "/// {}", record.summary).unwrap();
         output.push_str(
@@ -155,13 +157,13 @@ pub(in crate::render) fn render_dialect_vote(catalog: &CatalogFile, hash: &str) 
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32)\n            || !is_integer_width(ctx, op.get_operand(1).get_type(ctx), 1)\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), {result_width})\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !(is_integer_width(ctx, op.get_operand(0).get_type(ctx), 64) || is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32))\n            || !is_integer_width(ctx, op.get_operand(1).get_type(ctx), 1)\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), {result_width})\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
             format!(
                 "{} requires exactly two operands [member_mask, predicate] and one result",
                 record.dialect.op_name
             ),
             format!(
-                "{} requires i32 member mask, i1 predicate, and i{result_width} result",
+                "{} requires i64 member mask, i1 predicate, and i{result_width} result",
                 record.dialect.op_name
             ),
         )
@@ -195,13 +197,13 @@ pub(in crate::render) fn render_dialect_active_mask(catalog: &CatalogFile, hash:
         writeln!(output, "pub struct {};", record.dialect.op_type).unwrap();
         writeln!(output, "\nimpl {} {{", record.dialect.op_type).unwrap();
         output.push_str(
-            "    pub fn new(op: Ptr<Operation>) -> Self {\n        Self { op }\n    }\n\n    pub fn build(ctx: &mut Context) -> Ptr<Operation> {\n        let result_ty = IntegerType::get(ctx, 32, Signedness::Unsigned);\n        Operation::new(\n            ctx,\n            Self::get_concrete_op_info(),\n            vec![result_ty.into()],\n            vec![],\n            vec![],\n            0,\n        )\n    }\n}\n",
+            "    pub fn new(op: Ptr<Operation>) -> Self {\n        Self { op }\n    }\n\n    pub fn build(ctx: &mut Context) -> Ptr<Operation> {\n        let result_ty = IntegerType::get(ctx, 64, Signedness::Unsigned);\n        Operation::new(\n            ctx,\n            Self::get_concrete_op_info(),\n            vec![result_ty.into()],\n            vec![],\n            vec![],\n            0,\n        )\n    }\n}\n",
         );
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        let valid = op.get_num_operands() == 0\n            && op.get_num_results() == 1\n            && op.get_result(0).get_type(ctx).deref(ctx)\n                .downcast_ref::<IntegerType>()\n                .is_some_and(|integer| integer.width() == 32);\n        if !valid {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
-            format!("{} requires no operands and one i32 result", record.dialect.op_name)
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        let valid = op.get_num_operands() == 0\n            && op.get_num_results() == 1\n            && op.get_result(0).get_type(ctx).deref(ctx)\n                .downcast_ref::<IntegerType>()\n                .is_some_and(|integer| integer.width() == 64);\n        if !valid {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            format!("{} requires no operands and one i64 result", record.dialect.op_name)
         )
         .unwrap();
     }
@@ -860,7 +862,7 @@ pub(in crate::render) fn render_dialect_warp_match(catalog: &CatalogFile, hash: 
         let value_width = warp_match.value_width.bits();
         writeln!(output, "/// {}", record.summary).unwrap();
         output.push_str(
-            "///\n/// Operands are `[member_mask, value]`; the result is a 32-bit lane mask.\n",
+            "///\n/// Operands are `[member_mask, value]`; the result is a 64-bit lane mask.\n",
         );
         if warp_match.mode == WarpMatchMode::All {
             output.push_str(
@@ -876,18 +878,18 @@ pub(in crate::render) fn render_dialect_warp_match(catalog: &CatalogFile, hash: 
         writeln!(output, "pub struct {};", record.dialect.op_type).unwrap();
         writeln!(output, "\nimpl {} {{", record.dialect.op_type).unwrap();
         output.push_str(
-            "    pub fn new(op: Ptr<Operation>) -> Self {\n        Self { op }\n    }\n\n    pub fn build(ctx: &mut Context, member_mask: Value, value: Value) -> Ptr<Operation> {\n        let result_ty = IntegerType::get(ctx, 32, Signedness::Unsigned);\n        Operation::new(\n            ctx,\n            Self::get_concrete_op_info(),\n            vec![result_ty.into()],\n            vec![member_mask, value],\n            vec![],\n            0,\n        )\n    }\n}\n",
+            "    pub fn new(op: Ptr<Operation>) -> Self {\n        Self { op }\n    }\n\n    pub fn build(ctx: &mut Context, member_mask: Value, value: Value) -> Ptr<Operation> {\n        let result_ty = IntegerType::get(ctx, 64, Signedness::Unsigned);\n        Operation::new(\n            ctx,\n            Self::get_concrete_op_info(),\n            vec![result_ty.into()],\n            vec![member_mask, value],\n            vec![],\n            0,\n        )\n    }\n}\n",
         );
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32)\n            || !is_integer_width(ctx, op.get_operand(1).get_type(ctx), {value_width})\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), 32)\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !(is_integer_width(ctx, op.get_operand(0).get_type(ctx), 64) || is_integer_width(ctx, op.get_operand(0).get_type(ctx), 32))\n            || !is_integer_width(ctx, op.get_operand(1).get_type(ctx), {value_width})\n            || !is_integer_width(ctx, op.get_result(0).get_type(ctx), 64)\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
             format!(
                 "{} requires exactly [member_mask, value] and one mask result",
                 record.dialect.op_name
             ),
             format!(
-                "{} requires i32 member mask, i{value_width} value, and i32 result",
+                "{} requires i64 member mask, i{value_width} value, and i64 result",
                 record.dialect.op_name
             ),
         )
@@ -904,7 +906,7 @@ pub(in crate::render) fn render_dialect_warp_match(catalog: &CatalogFile, hash: 
 pub(in crate::render) fn render_dialect_warp_barrier(catalog: &CatalogFile, hash: &str) -> String {
     let mut output = rust_header(catalog, hash);
     output.push_str(
-        "//! Structural operation for generated warp synchronization.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::IntegerType,\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\n",
+        "//! Structural operation for generated warp synchronization.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::IntegerType,\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i64(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 64)\n}\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\n",
     );
     for record in warp_barriers(catalog) {
         debug_assert_eq!(
@@ -912,7 +914,7 @@ pub(in crate::render) fn render_dialect_warp_barrier(catalog: &CatalogFile, hash
             WarpBarrierAdapter::DirectMemberMask
         );
         writeln!(output, "/// {}", record.summary).unwrap();
-        output.push_str("///\n/// The operand is the 32-bit warp participation mask.\n");
+        output.push_str("///\n/// The operand is the 64-bit warp participation mask.\n");
         writeln!(
             output,
             "#[pliron_op(\n    name = {:?},\n    format,\n    interfaces = [NOpdsInterface<1>, NResultsInterface<0>],\n)]",
@@ -927,12 +929,12 @@ pub(in crate::render) fn render_dialect_warp_barrier(catalog: &CatalogFile, hash
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 1 || op.get_num_results() != 0 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !is_i32(ctx, op.get_operand(0).get_type(ctx)) {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 1 || op.get_num_results() != 0 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !(is_i64(ctx, op.get_operand(0).get_type(ctx)) || is_i32(ctx, op.get_operand(0).get_type(ctx))) {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
             format!(
                 "{} requires exactly one member-mask operand and no results",
                 record.dialect.op_name
             ),
-            format!("{} member mask must be i32", record.dialect.op_name),
+            format!("{} member mask must be i64", record.dialect.op_name),
         )
         .unwrap();
     }
@@ -1001,13 +1003,13 @@ pub(in crate::render) fn render_dialect_warp_shuffle(catalog: &CatalogFile, hash
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 3 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !is_i32(ctx, op.get_operand(0).get_type(ctx))\n            || !{value_check}(ctx, op.get_operand(1).get_type(ctx))\n            || !is_i32(ctx, op.get_operand(2).get_type(ctx))\n            || !{value_check}(ctx, op.get_result(0).get_type(ctx))\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 3 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !(is_i64(ctx, op.get_operand(0).get_type(ctx)) || is_i32(ctx, op.get_operand(0).get_type(ctx)))\n            || !{value_check}(ctx, op.get_operand(1).get_type(ctx))\n            || !is_i32(ctx, op.get_operand(2).get_type(ctx))\n            || !{value_check}(ctx, op.get_result(0).get_type(ctx))\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
             format!(
                 "{} requires exactly [member_mask, value, lane_or_delta] and one result",
                 record.dialect.op_name
             ),
             format!(
-                "{} requires i32 mask/lane and {value_label} value/result",
+                "{} requires i64 mask and i32 lane and {value_label} value/result",
                 record.dialect.op_name
             ),
         )
@@ -1080,11 +1082,11 @@ pub(in crate::render) fn render_dialect_redux(catalog: &CatalogFile, hash: &str)
     let has_f32 = redux(catalog).any(|record| record.dialect.results == ["f32"]);
     if has_f32 {
         output.push_str(
-            "//! Structural NVVM operations for the closed generated `redux.sync` family.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::{FP32Type, IntegerType, Signedness},\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\nfn is_f32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx).downcast_ref::<FP32Type>().is_some()\n}\n\n",
+            "//! Structural NVVM operations for the closed generated `redux.sync` family.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::{FP32Type, IntegerType, Signedness},\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\nfn is_i64(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 64)\n}\n\nfn is_f32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx).downcast_ref::<FP32Type>().is_some()\n}\n\n",
         );
     } else {
         output.push_str(
-            "//! Structural NVVM operations for the closed generated `redux.sync` family.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::{IntegerType, Signedness},\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\n",
+            "//! Structural NVVM operations for the closed generated `redux.sync` family.\n\nuse pliron::{\n    builtin::{\n        op_interfaces::{NOpdsInterface, NResultsInterface},\n        types::{IntegerType, Signedness},\n    },\n    common_traits::Verify,\n    context::{Context, Ptr},\n    op::Op,\n    operation::Operation,\n    result::Error,\n    r#type::Typed,\n    value::Value,\n    verify_err,\n};\nuse pliron_derive::pliron_op;\n\nfn is_i32(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 32)\n}\n\nfn is_i64(ctx: &Context, ty: pliron::r#type::TypeHandle) -> bool {\n    ty.deref(ctx)\n        .downcast_ref::<IntegerType>()\n        .is_some_and(|integer| integer.width() == 64)\n}\n\n",
         );
     }
     for record in redux(catalog) {
@@ -1105,7 +1107,7 @@ pub(in crate::render) fn render_dialect_redux(catalog: &CatalogFile, hash: &str)
                 "IntegerType::get(ctx, 32, Signedness::Unsigned)",
                 "is_i32",
                 format!(
-                    "{} member mask, value, and result must be 32-bit integers",
+                    "{} member mask must be a 64-bit integer and value/result must be 32-bit integers",
                     record.dialect.op_name
                 ),
             ),
@@ -1113,7 +1115,7 @@ pub(in crate::render) fn render_dialect_redux(catalog: &CatalogFile, hash: &str)
                 "IntegerType::get(ctx, 32, Signedness::Signed)",
                 "is_i32",
                 format!(
-                    "{} member mask, value, and result must be 32-bit integers",
+                    "{} member mask must be a 64-bit integer and value/result must be 32-bit integers",
                     record.dialect.op_name
                 ),
             ),
@@ -1121,7 +1123,7 @@ pub(in crate::render) fn render_dialect_redux(catalog: &CatalogFile, hash: &str)
                 "FP32Type::get(ctx)",
                 "is_f32",
                 format!(
-                    "{} member mask must be a 32-bit integer and value and result must be f32",
+                    "{} member mask must be a 64-bit integer and value and result must be f32",
                     record.dialect.op_name
                 ),
             ),
@@ -1135,7 +1137,7 @@ pub(in crate::render) fn render_dialect_redux(catalog: &CatalogFile, hash: &str)
         writeln!(output, "\nimpl Verify for {} {{", record.dialect.op_type).unwrap();
         writeln!(
             output,
-            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !is_i32(ctx, op.get_operand(0).get_type(ctx))\n            || !{value_predicate}(ctx, op.get_operand(1).get_type(ctx))\n            || !{value_predicate}(ctx, op.get_result(0).get_type(ctx))\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
+            "    fn verify(&self, ctx: &Context) -> Result<(), Error> {{\n        let op = self.get_operation().deref(ctx);\n        if op.get_num_operands() != 2 || op.get_num_results() != 1 {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        if !(is_i64(ctx, op.get_operand(0).get_type(ctx)) || is_i32(ctx, op.get_operand(0).get_type(ctx)))\n            || !{value_predicate}(ctx, op.get_operand(1).get_type(ctx))\n            || !{value_predicate}(ctx, op.get_result(0).get_type(ctx))\n        {{\n            return verify_err!(op.loc(), {:?});\n        }}\n        Ok(())\n    }}\n}}\n",
             format!(
                 "{} requires exactly two operands [member_mask, value] and one result",
                 record.dialect.op_name

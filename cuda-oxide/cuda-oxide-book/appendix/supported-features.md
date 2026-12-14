@@ -220,13 +220,56 @@ See `promoted_ref_return`.
 | PTX Output | **Full** | Default output: Rust MIR → `dialect-mir` → `mem2reg` → annotated loop unroll → LLVM dialect → LLVM IR → `llc` → PTX. Targets sm_80 through sm_100a. |
 | NVVM IR Output | **Full** | Selects LLVM 7 typed-pointer syntax for pre-Blackwell GPUs and opaque-pointer syntax for Blackwell and newer GPUs. The generated module is verified by libNVVM, and unsupported legacy operations produce a compile error. |
 | LTOIR Linking | **Full** | Device-side LTO via libNVVM and nvJitLink. |
+| MXMACA LLVM IR Output | **Partial** | MXMACA backend: Rust MIR → `dialect-mir` → LLVM dialect → LLVM IR (target `mxc-metax-macahca`) → `mxcc` → `.devbin`. Thread/block indexing, barriers and fences, Wave64 shuffle/vote/match/redux, scoped atomics, block reduce/scan, math mapping, and native 16x16x16 MMA are implemented. Inline PTX, TMA, clusters, `cp.async`, and `mbarrier` are not supported. |
 | Float Math Intrinsics (libdevice) | **Full** | Rust `f32`/`f64` math methods (`sin`, `cos`, `exp`, `pow`, `sqrt`, ...) and intercepted `libm::*` calls lower to CUDA libdevice (`__nv_*`) on pre-Blackwell and Blackwell GPUs; cuda-oxide selects the matching NVVM IR syntax automatically. Because libdevice uses its own polynomial approximations, results can differ by a few ULPs from host `glibc` or pure-Rust `libm`; do not rely on them when bit-for-bit host agreement is required. On Blackwell, the runtime can also JIT PTX produced from a standard pre-Blackwell target such as `sm_86`. |
+| MXMACA Math Intrinsics | **Partial** | Rust `f32`/`f64` math methods lower to MXMACA `mc_math_func_*` on MXMACA backend. f32: sin, cos, exp, pow, floor, abs, rint, min, max, sincos. f64: sin, cos, exp, pow, atan2, rint, min, max. sqrt inline-asm path not covered. |
 | Pipeline Inspection | **Full** | `cargo oxide pipeline <example>` shows imported and post-`mem2reg` MIR, LLVM dialect, exported LLVM IR, and PTX. |
 | PTX Inspect | **Full** | `cargo oxide inspect <example>` builds and prints generated PTX without the full pipeline dump. |
 | Local Clean | **Full** | `cargo oxide clean` removes project-local `target/` directories and generated device artifacts (`.ptx`, `.ll`, `.opt.ll`, `.ltoir`, `.cubin`, `.target`, `.options`, `.cubin.target`), never the shared `~/.cargo/cuda-oxide/` cache. |
 | Compute Sanitizer Wrapper | **Full** | `cargo oxide sanitize <example>` builds the example and runs the host binary under NVIDIA Compute Sanitizer (`memcheck`, `racecheck`, `initcheck`, or `synccheck`). |
 | cuda-gdb Source Debugging | **Full** | `cargo oxide debug` builds device debug information on the PTX path and launches `cuda-gdb`. Legacy NVVM IR does not yet support debug metadata. |
 | cuda-gdb Local / Argument Inspection | **Partial** | Full mode keeps supported locals in memory. It disables `ScalarReplacementOfAggregates` and `SingleUseConsts`, keeps `ReferencePropagation` and general MIR inlining, and outlines only `DisjointSlice::get_mut`. Common scalars, pointers, aggregates, closures, enums, and selected projections work; see [Debugging and Error Handling](../gpu-programming/error-handling-and-debugging.md) for current limits. |
+
+## Compiler: Backend Selection
+
+| Feature | Status | Description |
+|:--------|:-------|:------------|
+| `--target cuda` (default) | **Full** | Standard NVIDIA CUDA backend. Produces PTX via `llc`. |
+| `--target maca` | **Partial** | MetaX MXMACA backend. Produces MXMACA LLVM IR via `mxcc`. Core SIMT, Wave64 collectives/atomics, block collectives, math, and native MMA are validated on C500; NVIDIA-only features are rejected (see below). |
+| `CUDA_OXIDE_TARGET_BACKEND` env var | **Full** | Alternative to the `--target` flag. Set to `maca` or `cuda` (default). |
+
+## MXMACA Backend Status
+
+| Feature | Status | Description |
+|:--------|:-------|:------------|
+| Thread indexing | **Full** | `threadIdx.x/y/z`, `blockIdx.x/y/z` via `llvm.mxc.thread.id.*`, `llvm.mxc.block.id.*` |
+| Block/Grid dimensions | **Full** | `blockDim`, `gridDim` via `llvm.mxc.dispatch.ptr()` indirect access |
+| Barrier | **Full** | `sync_threads()` via `llvm.mxc.barrier` |
+| Memory fence | **Full** | `threadfence_block`, `threadfence`, `threadfence_system` via LLVM fence instructions |
+| Lane ID | **Full** | `lane_id()` via `llvm.mxc.mbcnt.lo` + `llvm.mxc.mbcnt.hi` (64-bit wave) |
+| Shuffle | **Full** | `shuffle_sync` via `llvm.mxc.bsm.bpermute` |
+| Ballot | **Full** | `ballot_sync` via `llvm.mxc.fcmp.i64.f32` (64-bit mask) |
+| Inline PTX | **N/A** | MXMACA does not support inline PTX assembly |
+| MMA (Tensor Cores) | **Full** | `wmma::mma_m16n16k16_f32_f16/bf16` and `mma_m16n16k16_i32_i8` lower to the native C500 16x16x16 MMA (`dialect-nvvm` `maca.mma`); CUDA `mma.sync`/`wgmma` shapes are rejected. Validated by `maca_mma_smoke` and `maca_gemm`. |
+| Atomics | **Full** | Scoped integer/float atomics lower through LLVM atomics on generic pointers. MXMACA has no usable `isspacep`, so generic storage is treated as shared/global; private-memory atomics are unsupported. |
+| Block collectives | **Full** | `block_reduce` / `block_scan` and cooperative-group shuffles over 64-wide waves; validated by `maca_primitives_smoke`. |
+| Host runtime (cu-bridge) | **Partial** | `cu-bridge` provides `wcu*` wrappers for the Driver API; events, stream capture, memory pools, multicast, and VMM entry points are mapped and `cuda-bindings` compiles a static `wcu*`/`mcDrv*` surface. cuRAND is unavailable (stubs return an error), and HMM/ATS is unsupported. |
+| Wave=64 collectives | **Full** | `WAVE_SIZE=64` and 64-bit `WaveMask`; shuffle/vote/match/redux and partial-wave handling validated on C500. |
+
+### MXMACA known limitations
+
+- Device `printf` lowers to a `vprintf` device call that MXMACA's device link does
+  not provide, so `gpu_printf!` examples are rejected at link time.
+- `redux.sync.f32` (Blackwell) has no MACA lowering; integer `redux.sync` and
+  the Wave64 reduction helpers work.
+- Sparse/tiled cooperative-group member masks are not propagated to wave
+  shuffle/reduce operations; full-wave groups work.
+- Reentrant tuple-returning libdevice entry points (for example `lgamma_r`) have
+  no `mc_math_func_*` equivalent and fail closed.
+- Generic-pointer atomics are classified as shared/global because MXMACA's LLVM
+  cannot select `isspacep`; private-memory atomics are unsupported.
+- Double-precision transcendental coverage follows the `mc_math_func_*` device
+  library and is narrower than CUDA libdevice.
 
 ## Compiler: Inline PTX
 

@@ -40,7 +40,7 @@ pub(in crate::resolve) fn validate_redux_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == recipe.rust_name
-            && policy.rust_arguments == ["u32", recipe.rust_value]
+            && policy.rust_arguments == ["u64", recipe.rust_value]
             && policy.rust_result == recipe.rust_value
             && !policy.safe
             && policy.must_use
@@ -54,7 +54,7 @@ pub(in crate::resolve) fn validate_redux_policy(
     ensure!(
         policy.dialect_op_type == recipe.dialect_op_type
             && policy.dialect_op_name == recipe.dialect_op_name
-            && policy.dialect_operands == ["i32", recipe.value_type]
+            && policy.dialect_operands == ["i64", recipe.value_type]
             && policy.dialect_results == [recipe.value_type]
             && policy.llvm_arguments == [recipe.value_type, "i32"]
             && policy.llvm_results == [recipe.value_type]

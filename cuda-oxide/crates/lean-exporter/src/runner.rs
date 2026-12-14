@@ -453,7 +453,7 @@ fn summarize_lean_proof_failure(lean_source: &str, combined: &str) -> String {
                 || snippet.contains("MirNoSharedRace")
             {
                 push_unique(
-                    "`no_data_race` failed on a `SharedArray`: separate conflicting writes and peer reads with `thread::sync_threads()` (or `warp::sync_mask(u32::MAX)` within one warp) and ensure single-writer slot ownership per phase.",
+                    "`no_data_race` failed on a `SharedArray`: separate conflicting writes and peer reads with `thread::sync_threads()` (or `warp::sync_mask(u64::MAX)` within one warp) and ensure single-writer slot ownership per phase.",
                 );
             } else if snippet.contains("verify_no_data_race_global")
                 || snippet.contains("MirNoGlobalRace")

@@ -545,7 +545,7 @@ fn generated_ptx88_and_ptx90_floors_are_preserved() {
 fn generated_redux_floor_matches_the_lowered_ptx_detector() {
     use crate::generated_intrinsic_targets::generated_intrinsic_target_by_marker;
 
-    let target = generated_intrinsic_target_by_marker("v1:i0017").unwrap();
+    let target = generated_intrinsic_target_by_marker("v2:i0017").unwrap();
     let generated = GeneratedModuleRequirements::from_targets(vec![target]);
     let detected = detect_module_requirements_in_llvm_text("redux.sync.add.s32 $0, $1, $2;");
 
@@ -570,7 +570,7 @@ fn generated_packed_atomic_floors_are_backend_specific() {
         GeneratedIntrinsicBackend, generated_intrinsic_target_by_marker,
     };
 
-    let f16 = generated_intrinsic_target_by_marker("v1:i0014").unwrap();
+    let f16 = generated_intrinsic_target_by_marker("v2:i0014").unwrap();
     let llvm = GeneratedModuleRequirements::from_targets(vec![f16])
         .for_backend(GeneratedIntrinsicBackend::LlvmNvptx);
     assert!(generated_target_satisfied(&"sm_70".parse().unwrap(), &llvm));
@@ -590,7 +590,7 @@ fn generated_packed_atomic_floors_are_backend_specific() {
         &libnvvm
     ));
 
-    let bf16 = generated_intrinsic_target_by_marker("v1:i0015").unwrap();
+    let bf16 = generated_intrinsic_target_by_marker("v2:i0015").unwrap();
     let bf16 = GeneratedModuleRequirements::from_targets(vec![bf16]);
     assert!(!generated_target_satisfied(
         &"sm_89".parse().unwrap(),
@@ -684,7 +684,7 @@ fn generated_packed_conversion_floors_require_ampere() {
     };
 
     for marker in [
-        "v1:i0071", "v1:i0081", "v1:i0082", "v1:i0083", "v1:i0084", "v1:i0085",
+        "v2:i0071", "v2:i0081", "v2:i0082", "v2:i0083", "v2:i0084", "v2:i0085",
     ] {
         let target = generated_intrinsic_target_by_marker(marker).unwrap();
         for backend in [
@@ -721,9 +721,9 @@ fn generated_cp_async_floors_require_ampere() {
     };
 
     for marker in [
-        "v1:i0086", "v1:i0087", "v1:i0088", "v1:i0089", "v1:i0090", "v1:i0091", "v1:i0092",
-        "v1:i0093", "v1:i0094", "v1:i0095", "v1:i0096", "v1:i0101", "v1:i0102", "v1:i0103",
-        "v1:i0104",
+        "v2:i0086", "v2:i0087", "v2:i0088", "v2:i0089", "v2:i0090", "v2:i0091", "v2:i0092",
+        "v2:i0093", "v2:i0094", "v2:i0095", "v2:i0096", "v2:i0101", "v2:i0102", "v2:i0103",
+        "v2:i0104",
     ] {
         let target = generated_intrinsic_target_by_marker(marker).unwrap();
         for backend in [
@@ -759,7 +759,7 @@ fn generated_dot_product_floors_record_sm61_and_split_backend_support() {
         GeneratedIntrinsicBackend, generated_intrinsic_target_by_marker,
     };
 
-    for marker in ["v1:i0030", "v1:i0031", "v1:i0032", "v1:i0033"] {
+    for marker in ["v2:i0030", "v2:i0031", "v2:i0032", "v2:i0033"] {
         let target = generated_intrinsic_target_by_marker(marker).unwrap();
         let llvm = GeneratedModuleRequirements::from_targets(vec![target])
             .for_backend(GeneratedIntrinsicBackend::LlvmNvptx);
@@ -811,7 +811,7 @@ fn generated_m16n8k8_mma_floors_admit_turing_only_for_fp16() {
         GeneratedIntrinsicBackend::LibNvvm,
     ];
     // mma_m16n8k8_f16_f16 and mma_m16n8k8_f32_f16
-    for marker in ["v1:i0521", "v1:i0523"] {
+    for marker in ["v2:i0521", "v2:i0523"] {
         let target = generated_intrinsic_target_by_marker(marker).unwrap();
         for backend in backends {
             let generated =
@@ -838,7 +838,7 @@ fn generated_m16n8k8_mma_floors_admit_turing_only_for_fp16() {
     // The three sm_80 members of the admission (m16n8k4 TF32, m16n8k8 BF16,
     // m16n8k16 F16) and the m16n8k8 TF32 form keep the Ampere floor, although
     // LLVM selects the BF16 and TF32 m16n8k8 forms at sm_75.
-    for marker in ["v1:i0520", "v1:i0522", "v1:i0524", "v1:i0107"] {
+    for marker in ["v2:i0520", "v2:i0522", "v2:i0524", "v2:i0107"] {
         let target = generated_intrinsic_target_by_marker(marker).unwrap();
         for backend in backends {
             let generated =
@@ -908,7 +908,7 @@ fn generated_scalar_math_floors_admit_turing() {
     }
 
     // the #1462 repro: ex2_approx_f32 with CUDA_OXIDE_TARGET=sm_75
-    let ex2 = generated_intrinsic_target_by_marker("v1:i0819").unwrap();
+    let ex2 = generated_intrinsic_target_by_marker("v2:i0819").unwrap();
     assert_eq!(ex2.id, "ex2_approx_f32");
     let llvm = GeneratedModuleRequirements::from_targets(vec![ex2])
         .for_backend(GeneratedIntrinsicBackend::LlvmNvptx);
@@ -934,7 +934,7 @@ fn generated_scalar_math_floors_admit_turing() {
 }
 
 /// Regression guard for NVBug 7101256: `mma_m16n8k32_mxf8f6f4_f32_e4m3_e4m3`
-/// (`v1:i0876`) honors the detected GPU hint on both `sm_120a` and `sm_121a`
+/// (`v2:i0876`) honors the detected GPU hint on both `sm_120a` and `sm_121a`
 /// (GB10), and falls back to `sm_120a` when no compatible GPU hint is present.
 #[test]
 fn generated_mxf8f6f4_mma_honors_sm121a_hint_and_falls_back_to_sm120a() {
@@ -942,7 +942,7 @@ fn generated_mxf8f6f4_mma_honors_sm121a_hint_and_falls_back_to_sm120a() {
         GeneratedIntrinsicBackend, generated_intrinsic_target_by_marker,
     };
 
-    let mma = generated_intrinsic_target_by_marker("v1:i0876").unwrap();
+    let mma = generated_intrinsic_target_by_marker("v2:i0876").unwrap();
     assert_eq!(mma.id, "mma_m16n8k32_mxf8f6f4_f32_e4m3_e4m3");
     let llvm = GeneratedModuleRequirements::from_targets(vec![mma])
         .for_backend(GeneratedIntrinsicBackend::LlvmNvptx);

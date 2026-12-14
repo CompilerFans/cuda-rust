@@ -87,7 +87,7 @@ mod kernels {
         // FIX: the election sits under a single-warp guard, so exactly one thread of the CTA
         // initializes the barriers and pre-arrives once.
         if warp_id == 0 {
-            if warp::is_elected_sync(u32::MAX) {
+            if warp::is_elected_sync(u64::MAX) {
                 mbarrier_init(&raw mut MBAR_FULL, 1);
                 mbarrier_init(&raw mut MBAR_EMPTY, 1);
                 mbarrier_init(&raw mut MBAR_MMA, 1);
@@ -96,7 +96,7 @@ mod kernels {
         }
         thread::sync_threads();
         if warp_id == 0 {
-            if warp::is_elected_sync(u32::MAX) {
+            if warp::is_elected_sync(u64::MAX) {
                 let _ = mbarrier_arrive(&raw const MBAR_EMPTY); // pre-signal: buffer starts free
             }
         }
@@ -110,8 +110,8 @@ mod kernels {
 
         // Producer: one elected thread drives the whole warp's TMA traffic.
         if warp_id == TMA_WARP {
-            warp::sync_mask(u32::MAX);
-            if warp::is_elected_sync(u32::MAX) {
+            warp::sync_mask(u64::MAX);
+            if warp::is_elected_sync(u64::MAX) {
                 let mut kt: u32 = 0;
                 let mut empty_parity: u32 = 0;
                 while kt < NUM_K_TILES {
@@ -133,8 +133,8 @@ mod kernels {
 
         // Consumer: one elected thread issues the MMAs for the whole warp.
         if warp_id == MMA_WARP {
-            warp::sync_mask(u32::MAX);
-            if warp::is_elected_sync(u32::MAX) {
+            warp::sync_mask(u64::MAX);
+            if warp::is_elected_sync(u64::MAX) {
                 let smem_a_off = cvta_generic_to_shared_offset(&raw const SMEM_A as *const u8);
                 let a_desc = Tcgen05SmemDescriptor::for_k_major(
                     smem_a_off,

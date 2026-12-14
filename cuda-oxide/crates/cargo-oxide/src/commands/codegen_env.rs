@@ -657,6 +657,11 @@ pub(super) fn apply_output_mode(
     materialization.apply(cmd);
 }
 
+/// Pin the target GPU backend without changing the codegen shared-object path.
+pub(super) fn apply_target_backend(cmd: &mut Command, target_backend: &str) {
+    cmd.env(TARGET_BACKEND_ENV, target_backend);
+}
+
 pub(super) fn configured_arch<'a>(ctx: &'a Context, cli_arch: Option<&'a str>) -> Option<&'a str> {
     if cli_arch.is_some() || std::env::var("CUDA_OXIDE_TARGET").is_ok() {
         cli_arch

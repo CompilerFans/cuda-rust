@@ -38,7 +38,8 @@ use dialect_mir::ops::{
 };
 use dialect_nvvm::ops::{
     AssertFailOp, CvtaGenericToClusterSharedOffsetOp, CvtaGenericToSharedOffsetOp, InlinePtxOp,
-    NvvmAtomicCmpxchgOp, NvvmAtomicFenceOp, NvvmAtomicLoadOp, NvvmAtomicRmwOp, NvvmAtomicStoreOp,
+    MmaM16N16K16F32Bf16Op, MmaM16N16K16F32F16Op, MmaM16N16K16I32I8Op, NvvmAtomicCmpxchgOp,
+    NvvmAtomicFenceOp, NvvmAtomicLoadOp, NvvmAtomicRmwOp, NvvmAtomicStoreOp,
     ReadPtxSregClusterIdxOp, ReadPtxSregNclusterIdOp, Tcgen05SmemDescriptorOp, VprintfOp,
     WgmmaMakeSmemDescOp, WgmmaMmaGroupM64N64K16F32Bf16Op, WgmmaMmaGroupValuesM64N64K8F32Tf32Op,
     WgmmaMmaGroupValuesM64N64K16F32Bf16Op, WgmmaMmaGroupValuesM64N64K16F32F16Op,
@@ -1409,6 +1410,59 @@ impl MirToLlvmConversion for NvvmAtomicCmpxchgOp {
         operands_info: &OperandsInfo,
     ) -> Result<()> {
         super::intrinsics::atomic::convert_atomic_cmpxchg(
+            ctx,
+            rewriter,
+            self.get_operation(),
+            operands_info,
+        )
+    }
+}
+
+// ---- MXMACA (MetaX C500) native m16n16k16 MMA ops --------------------------
+
+#[op_interface_impl]
+impl MirToLlvmConversion for MmaM16N16K16F32F16Op {
+    fn convert(
+        &self,
+        ctx: &mut Context,
+        rewriter: &mut DialectConversionRewriter,
+        operands_info: &OperandsInfo,
+    ) -> Result<()> {
+        super::intrinsics::wmma::convert_mma_m16n16k16_f32_f16(
+            ctx,
+            rewriter,
+            self.get_operation(),
+            operands_info,
+        )
+    }
+}
+
+#[op_interface_impl]
+impl MirToLlvmConversion for MmaM16N16K16F32Bf16Op {
+    fn convert(
+        &self,
+        ctx: &mut Context,
+        rewriter: &mut DialectConversionRewriter,
+        operands_info: &OperandsInfo,
+    ) -> Result<()> {
+        super::intrinsics::wmma::convert_mma_m16n16k16_f32_bf16(
+            ctx,
+            rewriter,
+            self.get_operation(),
+            operands_info,
+        )
+    }
+}
+
+#[op_interface_impl]
+impl MirToLlvmConversion for MmaM16N16K16I32I8Op {
+    fn convert(
+        &self,
+        ctx: &mut Context,
+        rewriter: &mut DialectConversionRewriter,
+        operands_info: &OperandsInfo,
+    ) -> Result<()> {
+        super::intrinsics::wmma::convert_mma_m16n16k16_i32_i8(
             ctx,
             rewriter,
             self.get_operation(),

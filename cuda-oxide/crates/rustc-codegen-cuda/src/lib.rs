@@ -1071,6 +1071,9 @@ fn write_device_artifact_object(
         device_codegen::DeviceCodegenArtifactKind::Cubin => {
             oxide_artifacts::ArtifactPayloadKind::Cubin
         }
+        device_codegen::DeviceCodegenArtifactKind::MacaDeviceBinary => {
+            oxide_artifacts::ArtifactPayloadKind::MacaDeviceBinary
+        }
     };
     // Preserve the actual policy even after IR has become a cubin. Consumers
     // and diagnostics must not mistake `--no-fmad` materialization for a
@@ -1250,6 +1253,9 @@ fn materialize_artifact_for_embedding(
             return Err(Box::new(materialize::MaterializeError::PtxInput));
         }
         device_codegen::DeviceCodegenArtifactKind::Cubin => {
+            return Err(Box::new(materialize::MaterializeError::CubinInput));
+        }
+        device_codegen::DeviceCodegenArtifactKind::MacaDeviceBinary => {
             return Err(Box::new(materialize::MaterializeError::CubinInput));
         }
     };

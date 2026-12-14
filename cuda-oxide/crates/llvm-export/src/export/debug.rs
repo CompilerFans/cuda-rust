@@ -1344,10 +1344,11 @@ mod tests {
         let ctx = Context::new();
         let mut state = ModuleExportState::new(
             &ctx,
-            true,
+            super::super::config::KernelCallingConvention::PtxKernel,
             super::super::DebugKind::Full,
             None,
             FunctionLocalStaticPlacement::CompileUnitGlobals,
+            0,
         );
         let typed = DebugLocalTypeKind::TypedPointer {
             name: "*mut u32".to_string(),
@@ -1372,10 +1373,11 @@ mod tests {
 
         let mut wide_state = ModuleExportState::new(
             &ctx,
-            true,
+            super::super::config::KernelCallingConvention::PtxKernel,
             super::super::DebugKind::Full,
             None,
             FunctionLocalStaticPlacement::CompileUnitGlobals,
+            0,
         );
         wide_state.shared_pointer_size_bits =
             super::super::config::ExportBackendConfig::shared_pointer_size_bits(
@@ -1410,10 +1412,11 @@ mod tests {
         };
         let state = ModuleExportState::new(
             &ctx,
-            true,
+            super::super::config::KernelCallingConvention::PtxKernel,
             super::super::config::DebugKind::LineTables,
             None,
             super::super::config::FunctionLocalStaticPlacement::CompileUnitGlobals,
+            0,
         );
 
         let (path, pos) = state
@@ -1430,10 +1433,11 @@ mod tests {
         let ctx = Context::new();
         let mut state = ModuleExportState::new(
             &ctx,
-            true,
+            super::super::config::KernelCallingConvention::PtxKernel,
             super::super::config::DebugKind::Full,
             None,
             super::super::config::FunctionLocalStaticPlacement::CompileUnitGlobals,
+            0,
         );
         let info = global_info();
 

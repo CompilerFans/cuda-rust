@@ -85,19 +85,19 @@ impl OperationTranslation for MathTranslation {
                     Some(ScalarMathOperationAttr::Ex2),
                     Some(ScalarMathPrecisionAttr::Approx),
                     Some(ScalarMathSubnormalAttr::Preserve),
-                ) => ("llvm.inline_asm", "v1:i0819"),
+                ) => ("llvm.inline_asm", "v2:i0819"),
                 (
                     Some(ScalarMathFormatAttr::F32),
                     Some(ScalarMathOperationAttr::Ex2),
                     Some(ScalarMathPrecisionAttr::Approx),
                     Some(ScalarMathSubnormalAttr::Ftz),
-                ) => ("llvm.inline_asm", "v1:i0820"),
+                ) => ("llvm.inline_asm", "v2:i0820"),
                 (
                     Some(ScalarMathFormatAttr::F32),
                     Some(ScalarMathOperationAttr::Rcp),
                     Some(ScalarMathPrecisionAttr::Approx),
                     Some(ScalarMathSubnormalAttr::Ftz),
-                ) => ("nvvm.rcp.approx.ftz.f", "v1:i0788"),
+                ) => ("nvvm.rcp.approx.ftz.f", "v2:i0788"),
                 _ => return Err(
                     "attention math mapping supports F32 approximate exp2 and FTZ reciprocal only"
                         .into(),
@@ -105,13 +105,13 @@ impl OperationTranslation for MathTranslation {
             };
         require_input(&mut input, marker, 1, 1)?;
         let mut op = operation(target, input.operands, input.results, &input.location)?;
-        if matches!(marker, "v1:i0819" | "v1:i0820") {
+        if matches!(marker, "v2:i0819" | "v2:i0820") {
             // CUTLASS 4.7 parses nvvm.ex2 and llvm.nvvm.ex2.approx.f, but its
             // bundled libNVVM rejects their lowering. Keep each typed
             // intrinsic's exact subnormal mode through this compiler fallback.
             // The FTZ form also matches CuTeDSL 4.7 math.exp2(fastmath=True).
             // There are no memory effects, so the pure asm needs no sideeffect.
-            let instruction = if marker == "v1:i0820" {
+            let instruction = if marker == "v2:i0820" {
                 "ex2.approx.ftz.f32 $0, $1;"
             } else {
                 "ex2.approx.f32 $0, $1;"
@@ -140,7 +140,7 @@ impl OperationTranslation for ShuffleTranslation {
         ShflSyncBflyF32Op::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0055", 3, 1)?;
+        require_input(&mut input, "v2:i0055", 3, 1)?;
         let (result, clamp) = fresh(session, MlirType::Integer(32));
         let mut constant = operation("arith.constant", vec![], vec![result], &input.location)?;
         constant.properties.insert(
@@ -175,7 +175,7 @@ impl OperationTranslation for CommitTranslation {
         CpAsyncCommitGroupOp::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0094", 0, 0)?;
+        require_input(&mut input, "v2:i0094", 0, 0)?;
         Ok(vec![operation(
             "nvvm.cp.async.commit.group",
             vec![],
@@ -198,7 +198,7 @@ impl OperationTranslation for WaitTranslation {
         CpAsyncWaitGroupOp::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0096", 1, 0)?;
+        require_input(&mut input, "v2:i0096", 1, 0)?;
         let count = constant_integer(ctx, source, 0)?;
         if count > 7 {
             return Err("cp.async.wait_group requires an immediate group count in 0..=7".into());

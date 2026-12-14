@@ -63,7 +63,7 @@ mod kernels {
 
         // FIX: the collective copy is reached by the whole warp. Its internal election (one
         // full-mask elect.sync) picks the issuing lane.
-        if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
             cp_async_bulk_tensor_2d_g2s_cta(
                 &raw mut SA as *mut u8,
                 tensor_map,

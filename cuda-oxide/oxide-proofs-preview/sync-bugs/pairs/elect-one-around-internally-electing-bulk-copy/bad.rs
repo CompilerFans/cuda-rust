@@ -64,8 +64,8 @@ mod kernels {
 
         // BUG: the copy is wrapped in a user-side election although it elects its issuing lane
         // internally. Only the outer-elected lane reaches the inner full-mask elect.sync.
-        if warp::is_elected_sync(u32::MAX) {
-            if warp::is_elected_sync(u32::MAX) {
+        if warp::is_elected_sync(u64::MAX) {
+            if warp::is_elected_sync(u64::MAX) {
                 cp_async_bulk_tensor_2d_g2s_cta(
                     &raw mut SA as *mut u8,
                     tensor_map,

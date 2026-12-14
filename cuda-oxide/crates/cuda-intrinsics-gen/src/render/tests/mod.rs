@@ -134,7 +134,7 @@ fn catalog_with_wgmma_controls() -> CatalogFile {
         record.rust.must_use = false;
         record.rust.safe_allowlist_reason = None;
         record.rust.canonical_path =
-            format!("cuda_intrinsics::__cuda_oxide_intrinsic_abi_v1::{abi_id}");
+            format!("cuda_intrinsics::__cuda_oxide_intrinsic_abi_v2::{abi_id}");
         record.rust.public_path = format!("cuda_intrinsics::wgmma::{id}");
         record.rust.compatibility_paths = vec![compatibility_path.into()];
         record.dialect.op_type = op_type.into();

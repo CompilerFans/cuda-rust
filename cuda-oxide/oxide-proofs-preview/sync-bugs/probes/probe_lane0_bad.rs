@@ -106,7 +106,7 @@ mod kernels {
 
         // Producer: one elected thread drives the whole warp's TMA traffic.
         if warp_id == TMA_WARP {
-            warp::sync_mask(u32::MAX);
+            warp::sync_mask(u64::MAX);
             if lane_id == 0 {
                 let mut kt: u32 = 0;
                 let mut empty_parity: u32 = 0;
@@ -129,7 +129,7 @@ mod kernels {
 
         // Consumer: one elected thread issues the MMAs for the whole warp.
         if warp_id == MMA_WARP {
-            warp::sync_mask(u32::MAX);
+            warp::sync_mask(u64::MAX);
             if lane_id == 0 {
                 let smem_a_off = cvta_generic_to_shared_offset(&raw const SMEM_A as *const u8);
                 let a_desc = Tcgen05SmemDescriptor::for_k_major(

@@ -24,13 +24,19 @@ const NOOP_PTX: &str = "\
 const INVALID_VALUE: cuda_core::sys::CUresult =
     cuda_core::sys::cudaError_enum_CUDA_ERROR_INVALID_VALUE;
 
+/// cu-bridge loads MXMACA ELF device images; NVIDIA PTX source is rejected,
+/// so this PTX-loading test only runs on the native CUDA backend.
+fn native_ptx_loading() -> bool {
+    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::NativeCuda
+}
+
 fn has_gpu() -> bool {
     Context::device_count().map(|n| n > 0).unwrap_or(false)
 }
 
 #[test]
 fn dynamic_shared_memory_opt_in_round_trips_and_respects_the_device_limit() {
-    if !has_gpu() {
+    if !has_gpu() || !native_ptx_loading() {
         return;
     }
     let ctx = Context::new(0).expect("failed to create CUDA context");

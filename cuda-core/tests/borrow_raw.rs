@@ -22,6 +22,12 @@ const NOOP_PTX: &str = "\
 }
 ";
 
+/// cu-bridge loads MXMACA ELF device images; NVIDIA PTX source is rejected by
+/// the driver, so PTX-loading tests only run on the native CUDA backend.
+fn native_ptx_loading() -> bool {
+    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::NativeCuda
+}
+
 fn has_gpu() -> bool {
     Context::device_count().map(|n| n > 0).unwrap_or(false)
 }
@@ -77,7 +83,7 @@ fn borrowed_drop_leaves_source_stream_usable() {
 
 #[test]
 fn borrowed_module_drop_does_not_unload() {
-    if !has_gpu() {
+    if !has_gpu() || !native_ptx_loading() {
         return;
     }
     let source_dev = Context::new(0).unwrap();
@@ -97,7 +103,7 @@ fn borrowed_module_drop_does_not_unload() {
 
 #[test]
 fn borrowed_function_uses_parent_module() {
-    if !has_gpu() {
+    if !has_gpu() || !native_ptx_loading() {
         return;
     }
     let source_dev = Context::new(0).unwrap();

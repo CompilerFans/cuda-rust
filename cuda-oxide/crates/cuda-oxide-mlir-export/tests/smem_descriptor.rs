@@ -85,7 +85,7 @@ fn export(fixture: Fixture) -> Result<MlirBlock, String> {
     if fixture == Fixture::ResidualAttribute {
         descriptor.deref_mut(&ctx).attributes.set(
             Identifier::try_from("cuda_oxide_intrinsic_marker").unwrap(),
-            StringAttr::new("v1:i0001".into()),
+            StringAttr::new("v2:i0001".into()),
         );
     }
     descriptor.insert_at_back(block, &ctx);
@@ -101,7 +101,7 @@ fn export(fixture: Fixture) -> Result<MlirBlock, String> {
     );
     mma.deref_mut(&ctx).attributes.set(
         Identifier::try_from("cuda_oxide_intrinsic_marker").unwrap(),
-        StringAttr::new("v1:i0763".into()),
+        StringAttr::new("v2:i0763".into()),
     );
     let typed = Tcgen05MmaOp::new(mma);
     typed.set_attr_nvvm_tcgen05_mma_form(&ctx, Tcgen05MmaFormAttr::Shared);

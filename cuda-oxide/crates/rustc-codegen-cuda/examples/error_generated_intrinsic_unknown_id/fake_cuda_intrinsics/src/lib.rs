@@ -5,8 +5,8 @@
 
 #![no_std]
 
-/// Deliberately unknown ID in the otherwise supported ABI-v1 namespace.
-pub mod __cuda_oxide_intrinsic_abi_v1 {
+/// Deliberately unknown ID in the otherwise supported ABI-v2 namespace.
+pub mod __cuda_oxide_intrinsic_abi_v2 {
     #[inline(never)]
     pub fn i9999() -> u32 {
         unreachable!("fake unknown intrinsic executed")

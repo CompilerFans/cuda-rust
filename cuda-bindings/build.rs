@@ -99,6 +99,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     println!("cargo:rerun-if-env-changed={TOOLKIT_TARGET_DIR_ENV}");
     println!("cargo:rerun-if-env-changed={SETUP_DIAGNOSTICS_ENV}");
+    println!("cargo:rerun-if-env-changed=MACA_PATH");
 
     let toolkit = resolve_cuda_toolkit()?;
     println!(
@@ -112,6 +113,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     // dispatch to whichever symbol this build's toolkit declares.
     println!("cargo::rustc-check-cfg=cfg(cuda_has_cuEventElapsedTime_v2)");
     println!("cargo::rustc-check-cfg=cfg(cuda_has_cuLaunchHostFunc_v2)");
+    println!("cargo::rustc-check-cfg=cfg(cuda_oxide_cu_bridge)");
     let resolved_cuda_h = toolkit.include_dir.join("cuda.h");
     if let Ok(header) = fs::read_to_string(&resolved_cuda_h) {
         if header.contains("cuEventElapsedTime_v2") {
@@ -121,12 +123,38 @@ fn run() -> Result<(), Box<dyn Error>> {
             println!("cargo:rustc-cfg=cuda_has_cuLaunchHostFunc_v2");
         }
     }
+
+    // MXMACA's cu-bridge ships CUDA-compatible headers whose declarations use
+    // `wcu*`/`mcDrv*` spellings. It also provides `libcuda.so` and
+    // `libruntime_cu.so`, so that build keeps a static bindgen surface and
+    // `cu_bridge_compat` restores the CUDA names. A native toolkit uses the
+    // generated dynamic-loading surface instead.
+    let using_cu_bridge = is_cu_bridge(&toolkit.include_dir);
+    if using_cu_bridge {
+        println!("cargo:rustc-cfg=cuda_oxide_cu_bridge");
+        for path in cu_bridge_lib_paths(&toolkit.root) {
+            println!("cargo:rustc-link-search=native={}", path.display());
+        }
+        println!("cargo:rustc-link-lib=dylib=cuda");
+        if let Some(runtime_lib_dir) = cu_bridge_runtime_lib_dir(&toolkit.root) {
+            println!(
+                "cargo:rustc-link-search=native={}",
+                runtime_lib_dir.display()
+            );
+            println!("cargo:rustc-link-lib=dylib=runtime_cu");
+        }
+    }
+
     let out_dir = env::var("OUT_DIR")?;
     let out_dir = Path::new(&out_dir);
 
-    generate_type_bindings(&toolkit, out_dir)?;
-    for spec in API_SPECS {
-        generate_dynamic_api(&toolkit, out_dir, spec)?;
+    if using_cu_bridge {
+        generate_cu_bridge_bindings(&toolkit, out_dir)?;
+    } else {
+        generate_type_bindings(&toolkit, out_dir)?;
+        for spec in API_SPECS {
+            generate_dynamic_api(&toolkit, out_dir, spec)?;
+        }
     }
 
     Ok(())
@@ -263,6 +291,13 @@ fn validate_cuda_toolkit(cuda_toolkit: &Path) -> Result<(u32, PathBuf), String> 
             probed.join("\n")
         ));
     };
+
+    // cu-bridge wraps the CUDA headers with its own `__cuda_runtime.h` and does
+    // not publish a CUDA_VERSION literal. Its ABI is what this build targets,
+    // so the native toolkit version floor does not apply.
+    if is_cu_bridge(include_dir) {
+        return Ok((MIN_CUDA_VERSION, include_dir.clone()));
+    }
 
     let cuda_h = include_dir.join("cuda.h");
     let version = cuda_version_from_header(&cuda_h).map_err(|error| error.to_string())?;
@@ -520,4 +555,87 @@ fn result_bare_fn(ty: &Type) -> Option<&TypeBareFn> {
         return None;
     };
     Some(bare_fn)
+}
+
+/// Whether the resolved headers belong to MXMACA's cu-bridge.
+///
+/// cu-bridge ships its Driver API declarations under `bridge/runtime`; a
+/// native CUDA toolkit does not have that directory.
+fn is_cu_bridge(include_dir: &Path) -> bool {
+    let driver_wrapper = include_dir.join("bridge/runtime/cuda_driver_wrapper.h");
+    println!("cargo:rerun-if-changed={}", driver_wrapper.display());
+    driver_wrapper.is_file()
+}
+
+/// Library directories for a cu-bridge install (`{root}/lib`).
+fn cu_bridge_lib_paths(root: &Path) -> Vec<PathBuf> {
+    let lib = root.join("lib");
+    lib.is_dir().then_some(lib).into_iter().collect()
+}
+
+/// Directory containing cu-bridge's `libruntime_cu.so`.
+///
+/// Prefers an explicit `MACA_PATH`; falls back to the toolkit root's `lib`.
+fn cu_bridge_runtime_lib_dir(root: &Path) -> Option<PathBuf> {
+    if let Ok(maca_path) = env::var("MACA_PATH") {
+        let lib_dir = PathBuf::from(maca_path).join("lib");
+        if lib_dir.join("libruntime_cu.so").is_file() {
+            return Some(lib_dir);
+        }
+    }
+    let lib_dir = root.join("lib");
+    lib_dir
+        .join("libruntime_cu.so")
+        .is_file()
+        .then_some(lib_dir)
+}
+
+/// Emits static bindings for cu-bridge's CUDA-compatible headers.
+///
+/// Bindgen sees the post-preprocessor declarations, whose public names use
+/// `mcDrv*` types and `wcu*` functions. `src/cu_bridge_compat.rs` restores the
+/// CUDA names while preserving this generated ABI exactly.
+fn generate_cu_bridge_bindings(
+    toolkit: &ResolvedToolkit,
+    out_dir: &Path,
+) -> Result<(), Box<dyn Error>> {
+    // cuRAND has no MXMACA library and its wrapper header does not parse under
+    // bindgen/libclang, so the cu-bridge surface is the driver API only.
+    let mut builder = bindgen::builder()
+        .header_contents("cuda_driver_wrapper.h", "#include <cuda.h>\n")
+        .clang_arg(format!("-I{}", toolkit.include_dir.display()));
+    // cu-bridge headers include `<__clang_maca_common_define.h>` and the MXMACA
+    // runtime headers from the SDK root, which sits two levels above the
+    // cu-bridge toolkit directory (`<MACA>/tools/cu-bridge`).
+    let maca_root = env::var("MACA_PATH")
+        .ok()
+        .map(PathBuf::from)
+        .or_else(|| toolkit.root.parent()?.parent().map(Path::to_path_buf));
+    if let Some(maca_root) = maca_root {
+        for sub in ["include", "include/common", "include/mcr", "include/mcrand"] {
+            let dir = maca_root.join(sub);
+            if dir.is_dir() {
+                builder = builder.clang_arg(format!("-I{}", dir.display()));
+            }
+        }
+    }
+    builder
+        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+        // CUDA 13.2+ adds types to CUlaunchAttributeValue that bindgen/libclang
+        // cannot translate, collapsing the struct to a 1-byte opaque blob while the
+        // size assertion still expects the real C size. Making both the struct and its
+        // inner union opaque produces correctly-sized byte blobs across CUDA versions.
+        // launch_kernel_ex in cuda-core constructs this struct via raw pointer writes.
+        .opaque_type("CUlaunchAttribute_st")
+        .opaque_type("CUlaunchAttributeValue_union")
+        // Block duplicate float classification constants from cu-bridge headers.
+        .blocklist_item("FP_NORMAL")
+        .blocklist_item("FP_SUBNORMAL")
+        .blocklist_item("FP_ZERO")
+        .blocklist_item("FP_INFINITE")
+        .blocklist_item("FP_NAN")
+        .generate()
+        .map_err(|error| format!("cuda-bindings: failed to generate cu-bridge bindings: {error}"))?
+        .write_to_file(out_dir.join("bindings.rs"))?;
+    Ok(())
 }

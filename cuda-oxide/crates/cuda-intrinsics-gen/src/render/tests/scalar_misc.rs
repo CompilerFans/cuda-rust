@@ -550,7 +550,7 @@ fn dot_product_rendering_preserves_stable_paths_and_low_selector() {
     let importer = render_importer(&catalog, "test-hash");
     assert!(importer.contains("cuda_device::dotprod::dp2a_s32"));
     assert!(importer.contains("let dot = Dp2aS32Op::build(ctx, a, b, c)"));
-    assert!(importer.contains("set_generated_intrinsic_marker(ctx, dot, \"v1:i0032\")"));
+    assert!(importer.contains("set_generated_intrinsic_marker(ctx, dot, \"v2:i0032\")"));
 
     let lowering = render_lowering(&catalog, "test-hash");
     assert!(lowering.contains("impl MirToLlvmConversion for Dp4aS32Op"));

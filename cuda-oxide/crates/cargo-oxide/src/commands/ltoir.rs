@@ -69,6 +69,7 @@ pub fn emit_ltoir(
         features,
         None,
         no_fmad,
+        Some("cuda"), // LTOIR is NVVM-only; override inherited/project MACA selection
         unchecked_indexing,
         device_debug,
         false,

@@ -686,6 +686,17 @@ fn assert_sreg_i32_lowers_to_intrinsic(
     ),
     intrinsic: &str,
 ) -> Result<(), anyhow::Error> {
+    assert_sreg_lowers_to_intrinsic(op_info, intrinsic, 32)
+}
+
+fn assert_sreg_lowers_to_intrinsic(
+    op_info: (
+        fn(pliron::context::Ptr<pliron::operation::Operation>) -> pliron::op::OpObj,
+        std::any::TypeId,
+    ),
+    intrinsic: &str,
+    result_width: u32,
+) -> Result<(), anyhow::Error> {
     let mut ctx = Context::new();
     dialect_mir::register(&mut ctx);
     dialect_nvvm::register(&mut ctx);
@@ -716,12 +727,12 @@ fn assert_sreg_i32_lowers_to_intrinsic(
         b
     };
 
-    let i32_ty = pliron::builtin::types::IntegerType::get(
+    let result_ty = pliron::builtin::types::IntegerType::get(
         &ctx,
-        32,
+        result_width,
         pliron::builtin::types::Signedness::Signless,
     );
-    let sreg_op = Operation::new(&mut ctx, op_info, vec![i32_ty.into()], vec![], vec![], 0);
+    let sreg_op = Operation::new(&mut ctx, op_info, vec![result_ty.into()], vec![], vec![], 0);
     sreg_op.insert_at_back(block, &ctx);
 
     let ret_op_ptr = Operation::new(
@@ -852,25 +863,30 @@ fn assert_sreg_lowers_to_inline_asm(
 fn test_lanemask_ops_lower_to_sreg_intrinsic_calls() -> Result<(), anyhow::Error> {
     // Each lane-position mask op lowers to its matching read-only sreg intrinsic
     // (underscores become dots on export: `..._lanemask_lt` -> `...lanemask.lt`).
-    assert_sreg_i32_lowers_to_intrinsic(
+    assert_sreg_lowers_to_intrinsic(
         nvvm::ReadPtxSregLanemaskLtOp::get_concrete_op_info(),
         "llvm_nvvm_read_ptx_sreg_lanemask_lt",
+        64,
     )?;
-    assert_sreg_i32_lowers_to_intrinsic(
+    assert_sreg_lowers_to_intrinsic(
         nvvm::ReadPtxSregLanemaskLeOp::get_concrete_op_info(),
         "llvm_nvvm_read_ptx_sreg_lanemask_le",
+        64,
     )?;
-    assert_sreg_i32_lowers_to_intrinsic(
+    assert_sreg_lowers_to_intrinsic(
         nvvm::ReadPtxSregLanemaskEqOp::get_concrete_op_info(),
         "llvm_nvvm_read_ptx_sreg_lanemask_eq",
+        64,
     )?;
-    assert_sreg_i32_lowers_to_intrinsic(
+    assert_sreg_lowers_to_intrinsic(
         nvvm::ReadPtxSregLanemaskGeOp::get_concrete_op_info(),
         "llvm_nvvm_read_ptx_sreg_lanemask_ge",
+        64,
     )?;
-    assert_sreg_i32_lowers_to_intrinsic(
+    assert_sreg_lowers_to_intrinsic(
         nvvm::ReadPtxSregLanemaskGtOp::get_concrete_op_info(),
         "llvm_nvvm_read_ptx_sreg_lanemask_gt",
+        64,
     )?;
     Ok(())
 }
@@ -1638,7 +1654,7 @@ fn lower_returned_redux(
     use pliron::common_traits::Verify;
 
     let mut ctx = make_test_ctx();
-    let mask_ty = IntegerType::get(&ctx, 32, Signedness::Unsigned).into();
+    let mask_ty = IntegerType::get(&ctx, 64, Signedness::Unsigned).into();
     let value_ty = match signedness {
         Some(signedness) => IntegerType::get(&ctx, 32, signedness).into(),
         None => FP32Type::get(&ctx).into(),
@@ -1754,13 +1770,21 @@ fn test_redux_result_returned_from_device_function_verifies() -> Result<(), anyh
         assert_eq!(callee.to_string(), format!("llvm_nvvm_redux_sync_{name}"));
         let call = calls[0].get_operation().deref(&ctx);
         let entry = call.get_parent_block().unwrap();
+        let operands: Vec<_> = call.operands().collect();
         assert_eq!(
-            call.operands().collect::<Vec<_>>(),
-            vec![
-                entry.deref(&ctx).get_argument(1),
-                entry.deref(&ctx).get_argument(0)
-            ],
-            "redux_sync_{name} must pass value before member mask"
+            operands.len(),
+            2,
+            "redux_sync_{name} must pass value and member mask"
+        );
+        assert_eq!(
+            operands[0],
+            entry.deref(&ctx).get_argument(1),
+            "redux_sync_{name} must pass the value first"
+        );
+        assert_eq!(
+            operands[1].get_type(&ctx),
+            IntegerType::get(&ctx, 32, Signedness::Signless).into(),
+            "redux_sync_{name} must truncate the 64-bit mask to the 32-bit NVVM member mask"
         );
         assert_eq!(
             call.get_result(0).get_type(&ctx),

@@ -92,7 +92,7 @@ impl OperationTranslation for MmaTranslation {
             && mma.get_attr_nvvm_register_mma_overflow(ctx).as_deref()
                 == Some(&RegisterMmaOverflowAttr::NotApplicable)
         {
-            let marker = if is_bf16 { "v1:i0105" } else { "v1:i0106" };
+            let marker = if is_bf16 { "v2:i0105" } else { "v2:i0106" };
             require_input(&mut input, marker, 10, 4)?;
             let mut operations = vec![];
             let mut operands = vec![];
@@ -163,7 +163,7 @@ impl OperationTranslation for MmaTranslation {
         {
             return Err("SM120 register MMA mapping supports m16n8k64 MXF4 row/col E2M1 with F32 accumulation and UE8M0 scale_vec::2X, or m16n8k16 standard row/col matching F16 or BF16 with F32 accumulation only".into());
         }
-        require_input(&mut input, "v1:i1039", 16, 4)?;
+        require_input(&mut input, "v2:i1039", 16, 4)?;
         // Canonical source order is C, A, B, scales; NVVM uses A, B, C, scales.
         let operands = input.operands[4..10]
             .iter()
@@ -228,10 +228,10 @@ impl OperationTranslation for LoadTranslation {
             load.get_attr_nvvm_ldmatrix_multiplicity(ctx).as_deref(),
             load.get_attr_nvvm_ldmatrix_layout(ctx).as_deref(),
         ) {
-            (Some(LdmatrixMultiplicityAttr::X2), Some(LdmatrixLayoutAttr::Normal)) => (2, "v1:i0027", "#nvvm.mma_layout<row>"),
-            (Some(LdmatrixMultiplicityAttr::X2), Some(LdmatrixLayoutAttr::Transposed)) => (2, "v1:i0028", "#nvvm.mma_layout<col>"),
-            (Some(LdmatrixMultiplicityAttr::X4), Some(LdmatrixLayoutAttr::Normal)) => (4, "v1:i0013", "#nvvm.mma_layout<row>"),
-            (Some(LdmatrixMultiplicityAttr::X4), Some(LdmatrixLayoutAttr::Transposed)) => (4, "v1:i0029", "#nvvm.mma_layout<col>"),
+            (Some(LdmatrixMultiplicityAttr::X2), Some(LdmatrixLayoutAttr::Normal)) => (2, "v2:i0027", "#nvvm.mma_layout<row>"),
+            (Some(LdmatrixMultiplicityAttr::X2), Some(LdmatrixLayoutAttr::Transposed)) => (2, "v2:i0028", "#nvvm.mma_layout<col>"),
+            (Some(LdmatrixMultiplicityAttr::X4), Some(LdmatrixLayoutAttr::Normal)) => (4, "v2:i0013", "#nvvm.mma_layout<row>"),
+            (Some(LdmatrixMultiplicityAttr::X4), Some(LdmatrixLayoutAttr::Transposed)) => (4, "v2:i0029", "#nvvm.mma_layout<col>"),
             _ => return Err("SM120 matrix load mapping supports m8n8.x2/x4.b16 normal or transposed shared loads only".into()),
         };
         require_input(&mut input, marker, 1, count)?;
@@ -284,7 +284,7 @@ impl OperationTranslation for StoreTranslation {
         StmatrixM8n8X2Op::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0301", 3, 0)?;
+        require_input(&mut input, "v2:i0301", 3, 0)?;
         let mut operations = vec![];
         input.operands[0] = pointer(
             session,
@@ -313,7 +313,7 @@ impl OperationTranslation for TmaTranslation {
         CpAsyncBulkTensorG2sTile2dOp::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0329", 7, 0)?;
+        require_input(&mut input, "v2:i0329", 7, 0)?;
         if input.operands[..3]
             .iter()
             .any(|operand| matches!(operand.ty, MlirType::Integer(_)))
@@ -397,7 +397,7 @@ impl OperationTranslation for TmaMulticastTranslation {
         CpAsyncBulkTensorG2sTile2dMulticastOp::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i0330", 7, 0)?;
+        require_input(&mut input, "v2:i0330", 7, 0)?;
         if input.operands[..3]
             .iter()
             .any(|operand| matches!(operand.ty, MlirType::Integer(_)))
@@ -478,7 +478,7 @@ impl OperationTranslation for TmaCtaTranslation {
         CpAsyncBulkTensorG2sCtaTile2dOp::new(source)
             .verify(ctx)
             .map_err(|e| e.to_string())?;
-        require_input(&mut input, "v1:i1035", 6, 0)?;
+        require_input(&mut input, "v2:i1035", 6, 0)?;
         if input.operands[..3]
             .iter()
             .any(|operand| matches!(operand.ty, MlirType::Integer(_)))

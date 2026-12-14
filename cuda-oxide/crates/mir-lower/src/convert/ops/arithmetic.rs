@@ -301,10 +301,28 @@ fn convert_float_rem(
 ) -> Result<()> {
     let loc = op.deref(ctx).loc().clone();
     let value_ty = lhs.get_type(ctx);
-    let (callee, call_ty) = if value_ty.deref(ctx).is::<FP64Type>() {
-        (LIBDEVICE_FMOD_F64, value_ty)
+    let is_f64 = value_ty.deref(ctx).is::<FP64Type>();
+    // MXMACA's device math library provides the same entry points under its
+    // `mc_math_func_*` spelling; the call must be renamed before export.
+    let maca = crate::context::lowering_options(ctx).backend == crate::BackendTarget::Maca;
+    let (callee, call_ty) = if is_f64 {
+        (
+            if maca {
+                "mc_math_func_fmod"
+            } else {
+                LIBDEVICE_FMOD_F64
+            },
+            value_ty,
+        )
     } else {
-        (LIBDEVICE_FMOD_F32, FP32Type::get(ctx).into())
+        (
+            if maca {
+                "mc_math_func_fmodf"
+            } else {
+                LIBDEVICE_FMOD_F32
+            },
+            FP32Type::get(ctx).into(),
+        )
     };
     let widen = value_ty != call_ty;
 
@@ -1080,6 +1098,7 @@ mod tests {
             module_ptr,
             crate::LoweringOptions {
                 allow_fma_contraction: false,
+                backend: crate::BackendTarget::Cuda,
                 intrinsic_backend: crate::IntrinsicBackend::LlvmNvptx,
                 module_disambiguator: None,
             },

@@ -734,7 +734,7 @@ mod kernels {
                                 if lane_id == 0 {
                                     cp_async_bulk_wait_group_read(1);
                                 }
-                                warp::sync_mask(u32::MAX);
+                                warp::sync_mask(u64::MAX);
                             }
                             let mut p = 0usize;
                             #[unroll]
@@ -761,7 +761,7 @@ mod kernels {
                                 p += 1;
                             }
                             fence_proxy_async_shared_cta();
-                            warp::sync_mask(u32::MAX);
+                            warp::sync_mask(u64::MAX);
                             if lane_id == 0 {
                                 cp_async_bulk_tensor_2d_s2g(
                                     (&raw const SMEM_EPI[stage_off + w_base]).cast::<u8>(),
@@ -1427,21 +1427,21 @@ mod kernels {
                                     let p0_lo = cvt_bf16x2_f32(regs[base], regs[base + 1]);
                                     let p0_hi = cvt_bf16x2_f32(regs[base + 2], regs[base + 3]);
                                     let send0 = if is_odd_lane { p0_lo } else { p0_hi };
-                                    let recv0 = warp::shuffle_xor_sync(u32::MAX, send0, 1);
+                                    let recv0 = warp::shuffle_xor_sync(u64::MAX, send0, 1);
                                     let lo0 = if is_odd_lane { recv0 } else { p0_lo };
                                     let hi0 = if is_odd_lane { p0_hi } else { recv0 };
 
                                     let p1_lo = cvt_bf16x2_f32(regs[base + 4], regs[base + 5]);
                                     let p1_hi = cvt_bf16x2_f32(regs[base + 6], regs[base + 7]);
                                     let send1 = if is_odd_lane { p1_lo } else { p1_hi };
-                                    let recv1 = warp::shuffle_xor_sync(u32::MAX, send1, 1);
+                                    let recv1 = warp::shuffle_xor_sync(u64::MAX, send1, 1);
                                     let lo1 = if is_odd_lane { recv1 } else { p1_lo };
                                     let hi1 = if is_odd_lane { p1_hi } else { recv1 };
 
                                     let send_a = if is_bit1_lane { lo0 } else { lo1 };
                                     let send_b = if is_bit1_lane { hi0 } else { hi1 };
-                                    let recv_a = warp::shuffle_xor_sync(u32::MAX, send_a, 2);
-                                    let recv_b = warp::shuffle_xor_sync(u32::MAX, send_b, 2);
+                                    let recv_a = warp::shuffle_xor_sync(u64::MAX, send_a, 2);
+                                    let recv_b = warp::shuffle_xor_sync(u64::MAX, send_b, 2);
 
                                     let w0 = if is_bit1_lane { recv_a } else { lo0 };
                                     let w1 = if is_bit1_lane { recv_b } else { hi0 };
@@ -1452,11 +1452,11 @@ mod kernels {
                                         if lane_id == 0 {
                                             cp_async_bulk_wait_group_read(0);
                                         }
-                                        warp::sync_mask(u32::MAX);
+                                        warp::sync_mask(u64::MAX);
                                     }
                                     SMEM_EPI[epi_lane_slot] = U32x4(w0, w1, w2, w3);
                                     fence_proxy_async_shared_cta();
-                                    warp::sync_mask(u32::MAX);
+                                    warp::sync_mask(u64::MAX);
                                     if lane_id == 0 {
                                         cp_async_bulk_tensor_2d_s2g(
                                             (&raw const SMEM_EPI[epi_warp_base]).cast::<u8>(),
@@ -1882,7 +1882,7 @@ mod kernels {
                                 if lane_id == 0 {
                                     cp_async_bulk_wait_group_read(1);
                                 }
-                                warp::sync_mask(u32::MAX);
+                                warp::sync_mask(u64::MAX);
                             }
 
                             let mut p = 0usize;
@@ -1911,7 +1911,7 @@ mod kernels {
                             }
 
                             fence_proxy_async_shared_cta();
-                            warp::sync_mask(u32::MAX);
+                            warp::sync_mask(u64::MAX);
 
                             if lane_id == 0 {
                                 cp_async_bulk_tensor_2d_s2g(

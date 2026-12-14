@@ -75,17 +75,17 @@ fn test_thread_register_ops_reject_non_i32_results() {
 }
 
 #[test]
-fn test_lanemask_ops_verify_i32_results() {
+fn test_lanemask_ops_verify_i64_results() {
     let mut ctx = Context::new();
     dialect_nvvm::register(&mut ctx);
 
-    let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
+    let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
 
-    // Each lane-position mask is a zero-operand, single-i32-result sreg read.
+    // Each lane-position mask uses the full Wave64 mask carrier.
     let lt = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskLtOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -95,7 +95,7 @@ fn test_lanemask_ops_verify_i32_results() {
     let le = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskLeOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -105,7 +105,7 @@ fn test_lanemask_ops_verify_i32_results() {
     let eq = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskEqOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -115,7 +115,7 @@ fn test_lanemask_ops_verify_i32_results() {
     let ge = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskGeOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -125,7 +125,7 @@ fn test_lanemask_ops_verify_i32_results() {
     let gt = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskGtOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -134,16 +134,16 @@ fn test_lanemask_ops_verify_i32_results() {
 }
 
 #[test]
-fn test_lanemask_op_rejects_non_i32_result() {
+fn test_lanemask_op_rejects_non_i64_result() {
     let mut ctx = Context::new();
     dialect_nvvm::register(&mut ctx);
 
-    // A 64-bit result must fail the shared lane-position mask verifier.
-    let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
+    // A 32-bit result cannot represent all C500 lanes.
+    let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
     let op = Operation::new(
         &mut ctx,
         ReadPtxSregLanemaskLtOp::get_concrete_op_info(),
-        vec![i64_ty.into()],
+        vec![i32_ty.into()],
         vec![],
         vec![],
         0,
@@ -157,17 +157,19 @@ fn test_generated_vote_sync_family_requires_exact_mask_predicate_and_result_type
     dialect_nvvm::register(&mut ctx);
 
     let i1_ty = IntegerType::get(&ctx, 1, Signedness::Signless);
+    let i16_ty = IntegerType::get(&ctx, 16, Signedness::Signless);
     let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
     let u32_ty = IntegerType::get(&ctx, 32, Signedness::Unsigned);
     let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
     let block = BasicBlock::new(
         &mut ctx,
         None,
-        vec![i32_ty.into(), i1_ty.into(), i64_ty.into()],
+        vec![i32_ty.into(), i1_ty.into(), i64_ty.into(), i16_ty.into()],
     );
     let mask = block.deref(&ctx).get_argument(0);
     let predicate = block.deref(&ctx).get_argument(1);
     let wide_mask = block.deref(&ctx).get_argument(2);
+    let narrow_mask = block.deref(&ctx).get_argument(3);
 
     macro_rules! check_vote {
         ($op:ty, $result_ty:expr, $wrong_result_ty:expr) => {{
@@ -180,6 +182,17 @@ fn test_generated_vote_sync_family_requires_exact_mask_predicate_and_result_type
                 0,
             );
             assert!(verify_op(&<$op>::new(valid), &ctx).is_ok());
+
+            // Wave64 member masks are i64 in addition to the CUDA i32 form.
+            let wide_valid = Operation::new(
+                &mut ctx,
+                <$op>::get_concrete_op_info(),
+                vec![$result_ty.into()],
+                vec![wide_mask, predicate],
+                vec![],
+                0,
+            );
+            assert!(verify_op(&<$op>::new(wide_valid), &ctx).is_ok());
 
             for operands in [vec![], vec![mask], vec![mask, predicate, predicate]] {
                 let wrong_arity = Operation::new(
@@ -209,7 +222,7 @@ fn test_generated_vote_sync_family_requires_exact_mask_predicate_and_result_type
                 &mut ctx,
                 <$op>::get_concrete_op_info(),
                 vec![$result_ty.into()],
-                vec![wide_mask, predicate],
+                vec![narrow_mask, predicate],
                 vec![],
                 0,
             );
@@ -239,12 +252,12 @@ fn test_generated_vote_sync_family_requires_exact_mask_predicate_and_result_type
 
     check_vote!(VoteSyncAllOp, i1_ty, u32_ty);
     check_vote!(VoteSyncAnyOp, i1_ty, u32_ty);
-    check_vote!(VoteSyncBallotOp, u32_ty, i1_ty);
+    check_vote!(VoteSyncBallotOp, i64_ty, i32_ty);
     check_vote!(VoteSyncUniOp, i1_ty, u32_ty);
 }
 
 #[test]
-fn test_generated_active_mask_requires_no_operands_and_i32_result() {
+fn test_generated_active_mask_requires_no_operands_and_i64_result() {
     let mut ctx = Context::new();
     dialect_nvvm::register(&mut ctx);
 
@@ -253,10 +266,11 @@ fn test_generated_active_mask_requires_no_operands_and_i32_result() {
     let block = BasicBlock::new(&mut ctx, None, vec![i32_ty.into()]);
     let unexpected_operand = block.deref(&ctx).get_argument(0);
 
+    // The Wave64 active mask is a 64-bit carrier.
     let valid = Operation::new(
         &mut ctx,
         ActiveMaskOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![],
         vec![],
         0,
@@ -266,14 +280,14 @@ fn test_generated_active_mask_requires_no_operands_and_i32_result() {
     let wrong_operand_count = Operation::new(
         &mut ctx,
         ActiveMaskOp::get_concrete_op_info(),
-        vec![i32_ty.into()],
+        vec![i64_ty.into()],
         vec![unexpected_operand],
         vec![],
         0,
     );
     assert!(verify_op(&ActiveMaskOp::new(wrong_operand_count), &ctx).is_err());
 
-    for results in [vec![], vec![i32_ty.into(), i32_ty.into()]] {
+    for results in [vec![], vec![i64_ty.into(), i64_ty.into()]] {
         let wrong_result_count = Operation::new(
             &mut ctx,
             ActiveMaskOp::get_concrete_op_info(),
@@ -288,7 +302,7 @@ fn test_generated_active_mask_requires_no_operands_and_i32_result() {
     let wrong_result_width = Operation::new(
         &mut ctx,
         ActiveMaskOp::get_concrete_op_info(),
-        vec![i64_ty.into()],
+        vec![i32_ty.into()],
         vec![],
         vec![],
         0,
@@ -301,34 +315,48 @@ fn test_generated_match_family_requires_exact_mask_value_and_result_widths() {
     let mut ctx = Context::new();
     dialect_nvvm::register(&mut ctx);
 
+    let i16_ty = IntegerType::get(&ctx, 16, Signedness::Signless);
     let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
     let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
     let block = BasicBlock::new(
         &mut ctx,
         None,
-        vec![i32_ty.into(), i32_ty.into(), i64_ty.into()],
+        vec![i32_ty.into(), i32_ty.into(), i64_ty.into(), i16_ty.into()],
     );
     let mask = block.deref(&ctx).get_argument(0);
     let value32 = block.deref(&ctx).get_argument(1);
     let value64 = block.deref(&ctx).get_argument(2);
+    let narrow_mask = block.deref(&ctx).get_argument(3);
 
     macro_rules! check_match {
         ($op:ty, $value:expr, $wrong_value:expr) => {{
+            // The Wave64 match result is a 64-bit mask carrier.
             let valid = Operation::new(
                 &mut ctx,
                 <$op>::get_concrete_op_info(),
-                vec![i32_ty.into()],
+                vec![i64_ty.into()],
                 vec![mask, $value],
                 vec![],
                 0,
             );
             assert!(verify_op(&<$op>::new(valid), &ctx).is_ok());
 
+            // Wave64 member masks are i64 in addition to the CUDA i32 form.
+            let wide_mask_valid = Operation::new(
+                &mut ctx,
+                <$op>::get_concrete_op_info(),
+                vec![i64_ty.into()],
+                vec![value64, $value],
+                vec![],
+                0,
+            );
+            assert!(verify_op(&<$op>::new(wide_mask_valid), &ctx).is_ok());
+
             for operands in [vec![], vec![mask], vec![mask, $value, $value]] {
                 let wrong_operand_count = Operation::new(
                     &mut ctx,
                     <$op>::get_concrete_op_info(),
-                    vec![i32_ty.into()],
+                    vec![i64_ty.into()],
                     operands,
                     vec![],
                     0,
@@ -336,7 +364,7 @@ fn test_generated_match_family_requires_exact_mask_value_and_result_widths() {
                 assert!(verify_op(&<$op>::new(wrong_operand_count), &ctx).is_err());
             }
 
-            for results in [vec![], vec![i32_ty.into(), i32_ty.into()]] {
+            for results in [vec![], vec![i64_ty.into(), i64_ty.into()]] {
                 let wrong_result_count = Operation::new(
                     &mut ctx,
                     <$op>::get_concrete_op_info(),
@@ -351,8 +379,8 @@ fn test_generated_match_family_requires_exact_mask_value_and_result_widths() {
             let wrong_mask_width = Operation::new(
                 &mut ctx,
                 <$op>::get_concrete_op_info(),
-                vec![i32_ty.into()],
-                vec![value64, $value],
+                vec![i64_ty.into()],
+                vec![narrow_mask, $value],
                 vec![],
                 0,
             );
@@ -361,7 +389,7 @@ fn test_generated_match_family_requires_exact_mask_value_and_result_widths() {
             let wrong_value_width = Operation::new(
                 &mut ctx,
                 <$op>::get_concrete_op_info(),
-                vec![i32_ty.into()],
+                vec![i64_ty.into()],
                 vec![mask, $wrong_value],
                 vec![],
                 0,
@@ -371,7 +399,7 @@ fn test_generated_match_family_requires_exact_mask_value_and_result_widths() {
             let wrong_result_width = Operation::new(
                 &mut ctx,
                 <$op>::get_concrete_op_info(),
-                vec![i64_ty.into()],
+                vec![i32_ty.into()],
                 vec![mask, $value],
                 vec![],
                 0,
@@ -773,14 +801,24 @@ fn test_bar_warp_sync_construct_and_verify() {
     let mut ctx = Context::new();
     dialect_nvvm::register(&mut ctx);
 
+    let i16_ty = IntegerType::get(&ctx, 16, Signedness::Signless);
     let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
     let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
-    let block = BasicBlock::new(&mut ctx, None, vec![i32_ty.into(), i64_ty.into()]);
+    let block = BasicBlock::new(
+        &mut ctx,
+        None,
+        vec![i32_ty.into(), i64_ty.into(), i16_ty.into()],
+    );
     let mask = block.deref(&ctx).get_argument(0);
-    let wrong_mask = block.deref(&ctx).get_argument(1);
+    let wide_mask = block.deref(&ctx).get_argument(1);
+    let wrong_mask = block.deref(&ctx).get_argument(2);
 
     let valid = BarWarpSyncOp::build(&mut ctx, mask);
     assert!(verify_op(&BarWarpSyncOp::new(valid), &ctx).is_ok());
+
+    // Wave64 member masks are i64 in addition to the CUDA i32 form.
+    let wide_type = BarWarpSyncOp::build(&mut ctx, wide_mask);
+    assert!(verify_op(&BarWarpSyncOp::new(wide_type), &ctx).is_ok());
 
     let wrong_type = BarWarpSyncOp::build(&mut ctx, wrong_mask);
     assert!(verify_op(&BarWarpSyncOp::new(wrong_type), &ctx).is_err());
@@ -902,23 +940,36 @@ fn test_shfl_sync_i64_construct_and_verify() {
     let i32_ty = IntegerType::get(&ctx, 32, Signedness::Signless);
     let i64_ty = IntegerType::get(&ctx, 64, Signedness::Signless);
 
+    let i16_ty = IntegerType::get(&ctx, 16, Signedness::Signless);
     let block = BasicBlock::new(
         &mut ctx,
         None,
-        vec![i32_ty.into(), i64_ty.into(), i32_ty.into()],
+        vec![
+            i32_ty.into(),
+            i64_ty.into(),
+            i32_ty.into(),
+            i64_ty.into(),
+            i16_ty.into(),
+        ],
     );
     let mask = block.deref(&ctx).get_argument(0);
     let value = block.deref(&ctx).get_argument(1);
     let lane = block.deref(&ctx).get_argument(2);
+    let wide_mask = block.deref(&ctx).get_argument(3);
+    let narrow_mask = block.deref(&ctx).get_argument(4);
 
     macro_rules! check_mode {
         ($op:ty) => {{
             let valid = <$op>::build(&mut ctx, mask, value, lane);
             assert!(verify_op(&<$op>::new(valid), &ctx).is_ok());
 
+            // Wave64 member masks are i64 in addition to the CUDA i32 form.
+            let wide_valid = <$op>::build(&mut ctx, wide_mask, value, lane);
+            assert!(verify_op(&<$op>::new(wide_valid), &ctx).is_ok());
+
             for (operands, result_ty) in [
                 (vec![mask, value], i64_ty.into()),
-                (vec![value, value, lane], i64_ty.into()),
+                (vec![narrow_mask, value, lane], i64_ty.into()),
                 (vec![mask, mask, lane], i64_ty.into()),
                 (vec![mask, value, value], i64_ty.into()),
                 (vec![mask, value, lane], i32_ty.into()),

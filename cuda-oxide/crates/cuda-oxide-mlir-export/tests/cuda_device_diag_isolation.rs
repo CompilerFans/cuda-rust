@@ -194,14 +194,14 @@ impl DiagFixture {
 fn production_profiles_reject_all_quarantined_cuda_device_ops() {
     // 1. Barrier0Op (`thread::sync_threads()`)
     let mut f = DiagFixture::new(None);
-    f.finish_with::<Barrier0Op>("v1:i0034", vec![]);
+    f.finish_with::<Barrier0Op>("v2:i0034", vec![]);
     let mlir = f.assert_quarantined("nvvm.barrier0");
     assert!(mlir.contains("\"nvvm.barrier\"()"), "{mlir}");
 
     // 2 & 3. Tcgen05MmaF16Op (`cg1`) and Tcgen05MmaF16Cg2Op (`cg2`)
     let mut f = DiagFixture::new(None);
     let ops = vec![f.arg(4), f.arg(5), f.arg(5), f.arg(4), f.arg(8)];
-    f.finish_with::<Tcgen05MmaF16Op>("v1:i0351", ops);
+    f.finish_with::<Tcgen05MmaF16Op>("v2:i0351", ops);
     let mlir = f.assert_quarantined("nvvm.tcgen05_mma_f16");
     assert!(
         mlir.contains("cta_1") && mlir.contains("collectorop<discard>"),
@@ -210,7 +210,7 @@ fn production_profiles_reject_all_quarantined_cuda_device_ops() {
 
     let mut f = DiagFixture::new(Some(2));
     let ops = vec![f.arg(4), f.arg(5), f.arg(5), f.arg(4), f.arg(8)];
-    f.finish_with::<Tcgen05MmaF16Cg2Op>("v1:i0362", ops);
+    f.finish_with::<Tcgen05MmaF16Cg2Op>("v2:i0362", ops);
     let mlir = f.assert_quarantined("nvvm.tcgen05_mma_f16_cg2");
     assert!(
         mlir.contains("cta_2") && mlir.contains("collectorop<discard>"),
@@ -220,14 +220,14 @@ fn production_profiles_reject_all_quarantined_cuda_device_ops() {
     // 4 & 5. Tcgen05CommitSharedClusterOp (`cg1`) and `_cg2`, including AS7 peer-CTA barrier pointer!
     let mut f = DiagFixture::new(Some(2));
     let peer_bar = f.arg(3);
-    f.finish_with::<Tcgen05CommitSharedClusterOp>("v1:i0349", vec![peer_bar]);
+    f.finish_with::<Tcgen05CommitSharedClusterOp>("v2:i0349", vec![peer_bar]);
     let mlir = f.assert_quarantined("nvvm.tcgen05_commit_shared_cluster");
     assert!(mlir.contains("cta_1"), "{mlir}");
     assert!(mlir.contains("(!llvm.ptr<7>) -> (i32)"), "{mlir}");
 
     let mut f = DiagFixture::new(Some(2));
     let peer_bar = f.arg(3);
-    f.finish_with::<Tcgen05CommitSharedClusterCg2Op>("v1:i0364", vec![peer_bar]);
+    f.finish_with::<Tcgen05CommitSharedClusterCg2Op>("v2:i0364", vec![peer_bar]);
     let mlir = f.assert_quarantined("nvvm.tcgen05_commit_shared_cluster_cg2");
     assert!(mlir.contains("cta_2"), "{mlir}");
     assert!(mlir.contains("(!llvm.ptr<7>) -> (i32)"), "{mlir}");
@@ -235,7 +235,7 @@ fn production_profiles_reject_all_quarantined_cuda_device_ops() {
     // 6 & 7. CpAsyncCg16Op and CpAsyncWaitAllOp
     let mut f = DiagFixture::new(None);
     let (dst, src) = (f.arg(2), f.arg(1));
-    f.finish_with::<CpAsyncCg16Op>("v1:i0092", vec![dst, src]);
+    f.finish_with::<CpAsyncCg16Op>("v2:i0092", vec![dst, src]);
     let mlir = f.assert_quarantined("nvvm.cp_async_cg_16");
     assert!(
         mlir.contains("size = 16 : i32") && mlir.contains("load_cache_modifier cg"),
@@ -243,7 +243,7 @@ fn production_profiles_reject_all_quarantined_cuda_device_ops() {
     );
 
     let mut f = DiagFixture::new(None);
-    f.finish_with::<CpAsyncWaitAllOp>("v1:i0095", vec![]);
+    f.finish_with::<CpAsyncWaitAllOp>("v2:i0095", vec![]);
     let mlir = f.assert_quarantined("nvvm.cp_async_wait_all");
     assert!(
         mlir.contains("\"nvvm.cp.async.commit.group\"")
@@ -264,7 +264,7 @@ fn production_profiles_reject_all_quarantined_cuda_device_ops() {
         f.arg(7),
         zero_hint,
     ];
-    f.finish_with::<CpAsyncBulkTensorG2sTile2dMulticastOp>("v1:i0330", ops);
+    f.finish_with::<CpAsyncBulkTensorG2sTile2dMulticastOp>("v2:i0330", ops);
     let mlir = f.assert_quarantined("nvvm.cp_async_bulk_tensor_g2s_tile_2d_multicast");
     assert!(
         mlir.contains("(%v3, %v0, %v6, %v6, %v2, %v7)")

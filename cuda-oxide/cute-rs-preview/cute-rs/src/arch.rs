@@ -70,7 +70,7 @@ impl<'a, T> ClusterSharedAddress<'a, T> {
 /// All 32 lanes must be active and execute this call convergently with equal `value` arguments.
 #[inline(always)]
 pub unsafe fn make_warp_uniform(value: u32) -> u32 {
-    cuda_device::warp::shuffle_sync(u32::MAX, value, 0)
+    cuda_device::warp::shuffle_sync(u64::from(u32::MAX), value, 0)
 }
 
 /// First two butterfly steps (XOR offsets 16 and 8) of a full-warp FP32 sum.
@@ -302,7 +302,7 @@ pub fn lane_idx() -> u32 {
 #[must_use]
 #[inline(always)]
 pub fn elect_one_sync() -> bool {
-    cuda_device::warp::is_elected_sync(u32::MAX)
+    cuda_device::warp::is_elected_sync(u64::from(u32::MAX))
 }
 
 /// Synchronize the warp lanes named in `mask` (`cute.arch.sync_warp`).
@@ -311,7 +311,7 @@ pub fn elect_one_sync() -> bool {
 /// The caller's lane must be included in `mask` and every lane named in `mask` must reach this call.
 #[inline(always)]
 pub unsafe fn sync_warp(mask: u32) {
-    cuda_device::warp::sync_mask(mask)
+    cuda_device::warp::sync_mask(mask.into())
 }
 
 /// Synchronize `number_of_threads` CTA threads at the named barrier `barrier_id` (`cute.arch.barrier`).
@@ -583,7 +583,7 @@ pub unsafe fn fence_view_async_tmem_store() {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_ballot_sync(predicate: bool, mask: u32) -> u32 {
-    cuda_device::warp::ballot_sync(mask, predicate)
+    cuda_device::warp::ballot_sync(mask.into(), predicate) as u32
 }
 
 /// Return whether `predicate` holds for at least one lane in `mask` (`cute.arch.vote_any_sync`).
@@ -593,7 +593,7 @@ pub unsafe fn vote_ballot_sync(predicate: bool, mask: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_any_sync(predicate: bool, mask: u32) -> bool {
-    cuda_device::warp::any_sync(mask, predicate)
+    cuda_device::warp::any_sync(mask.into(), predicate)
 }
 
 /// Return whether `predicate` holds for every lane in `mask` (`cute.arch.vote_all_sync`).
@@ -603,14 +603,14 @@ pub unsafe fn vote_any_sync(predicate: bool, mask: u32) -> bool {
 #[must_use]
 #[inline(always)]
 pub unsafe fn vote_all_sync(predicate: bool, mask: u32) -> bool {
-    cuda_device::warp::all_sync(mask, predicate)
+    cuda_device::warp::all_sync(mask.into(), predicate)
 }
 
 /// Return the mask of the warp's currently active lanes (`cute.arch.activemask`).
 #[must_use]
 #[inline(always)]
 pub fn activemask() -> u32 {
-    cuda_device::warp::active_mask()
+    cuda_device::warp::active_mask() as u32
 }
 
 /// Exchange a `u32` with the lane whose index is this lane's XOR `offset` (`cute.arch.shuffle_sync_bfly`).
@@ -620,7 +620,7 @@ pub fn activemask() -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_bfly(value: u32, offset: u32, mask: u32) -> u32 {
-    cuda_device::warp::shuffle_xor_sync(mask, value, offset)
+    cuda_device::warp::shuffle_xor_sync(mask.into(), value, offset)
 }
 
 /// FP32 form of [`shuffle_sync_bfly`].
@@ -630,7 +630,7 @@ pub unsafe fn shuffle_sync_bfly(value: u32, offset: u32, mask: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_bfly_f32(value: f32, offset: u32, mask: u32) -> f32 {
-    cuda_device::warp::shuffle_xor_f32_sync(mask, value, offset)
+    cuda_device::warp::shuffle_xor_f32_sync(mask.into(), value, offset)
 }
 
 /// Read a `u32` from the lane `offset` below this lane (`cute.arch.shuffle_sync_up`).
@@ -640,7 +640,7 @@ pub unsafe fn shuffle_sync_bfly_f32(value: f32, offset: u32, mask: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_up(value: u32, offset: u32, mask: u32) -> u32 {
-    cuda_device::warp::shuffle_up_sync(mask, value, offset)
+    cuda_device::warp::shuffle_up_sync(mask.into(), value, offset)
 }
 
 /// FP32 form of [`shuffle_sync_up`].
@@ -650,7 +650,7 @@ pub unsafe fn shuffle_sync_up(value: u32, offset: u32, mask: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_up_f32(value: f32, offset: u32, mask: u32) -> f32 {
-    cuda_device::warp::shuffle_up_f32_sync(mask, value, offset)
+    cuda_device::warp::shuffle_up_f32_sync(mask.into(), value, offset)
 }
 
 /// Read a `u32` from the lane `offset` above this lane (`cute.arch.shuffle_sync_down`).
@@ -660,7 +660,7 @@ pub unsafe fn shuffle_sync_up_f32(value: f32, offset: u32, mask: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_down(value: u32, offset: u32, mask: u32) -> u32 {
-    cuda_device::warp::shuffle_down_sync(mask, value, offset)
+    cuda_device::warp::shuffle_down_sync(mask.into(), value, offset)
 }
 
 /// FP32 form of [`shuffle_sync_down`].
@@ -670,7 +670,7 @@ pub unsafe fn shuffle_sync_down(value: u32, offset: u32, mask: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub unsafe fn shuffle_sync_down_f32(value: f32, offset: u32, mask: u32) -> f32 {
-    cuda_device::warp::shuffle_down_f32_sync(mask, value, offset)
+    cuda_device::warp::shuffle_down_f32_sync(mask.into(), value, offset)
 }
 
 /// Publish preceding generic-proxy shared-memory writes to the CTA async proxy (`cute.arch.fence_view_async_shared`).

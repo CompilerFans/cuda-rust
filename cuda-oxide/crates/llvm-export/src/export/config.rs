@@ -64,6 +64,18 @@ pub enum DebugKind {
     Full,
 }
 
+/// Calling convention emitted for functions marked as GPU kernels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KernelCallingConvention {
+    /// Ordinary C calling convention. Kernel identity is carried by metadata.
+    #[default]
+    C,
+    /// NVPTX kernel calling convention used by the direct PTX pipeline.
+    PtxKernel,
+    /// MXMACA kernel calling convention consumed by `mxcc`.
+    MetaxGpuKernel,
+}
+
 impl DebugKind {
     pub fn line_tables_enabled(self) -> bool {
         !matches!(self, Self::Off)
@@ -123,13 +135,16 @@ impl FunctionLocalStaticPlacement {
     }
 }
 
-/// Configuration trait for export backends (PTX, LTOIR, etc.).
+/// Configuration trait for export backends (PTX, LTOIR, MXMACA, etc.).
 ///
 /// This trait allows different backends to customize IR generation without
 /// exposing backend-specific details in the public API.
 pub trait ExportBackendConfig {
     /// Data layout string for the target.
     fn datalayout(&self) -> &str;
+
+    /// Target triple for the LLVM module (e.g., "nvptx64-nvidia-cuda", "mxc-metax-macahca").
+    fn target_triple(&self) -> &str;
 
     /// Whether to emit `@llvm.used` for kernel functions.
     /// This prevents the optimizer from removing "unused" kernels.
@@ -147,11 +162,37 @@ pub trait ExportBackendConfig {
     fn emit_all_kernel_annotations(&self) -> bool;
 
     /// Whether kernel definitions should use the `ptx_kernel` calling convention.
-    fn emit_ptx_kernel_keyword(&self) -> bool;
+    ///
+    /// This is the original backend hook and remains the compatibility surface
+    /// for external configurations. New backends with a non-PTX convention
+    /// should override [`Self::kernel_calling_convention`] as well.
+    fn emit_ptx_kernel_keyword(&self) -> bool {
+        false
+    }
+
+    /// Calling convention to emit for GPU kernel declarations and definitions.
+    fn kernel_calling_convention(&self) -> KernelCallingConvention {
+        if self.emit_ptx_kernel_keyword() {
+            KernelCallingConvention::PtxKernel
+        } else {
+            KernelCallingConvention::C
+        }
+    }
 
     /// NVVM input dialect, when this is an NVVM export.
     fn nvvm_ir_dialect(&self) -> Option<NvvmIrDialect> {
         None
+    }
+
+    /// Address space in which `alloca` results are materialized.
+    ///
+    /// Most targets use the generic address space (0) directly. Targets whose
+    /// backend cannot select a frame index in the generic space (e.g. MXMACA,
+    /// where local memory lives in address space 5) place allocas in a
+    /// private space and `addrspacecast` the result back to a generic pointer,
+    /// mirroring what the target's own clang emits.
+    fn alloca_address_space(&self) -> u32 {
+        0
     }
 
     /// Which device debug metadata tier to emit.
@@ -192,6 +233,10 @@ impl ExportBackendConfig for PtxExportConfig {
         NVPTX_DATALAYOUT_PTX
     }
 
+    fn target_triple(&self) -> &str {
+        "nvptx64-nvidia-cuda"
+    }
+
     fn emit_llvm_used(&self) -> bool {
         true
     }
@@ -225,6 +270,10 @@ pub struct PtxWideExportConfig;
 impl ExportBackendConfig for PtxWideExportConfig {
     fn datalayout(&self) -> &str {
         NVPTX_DATALAYOUT_PTX_WIDE
+    }
+
+    fn target_triple(&self) -> &str {
+        PtxExportConfig.target_triple()
     }
 
     fn emit_llvm_used(&self) -> bool {
@@ -285,6 +334,10 @@ impl ExportBackendConfig for NvvmExportConfig {
         }
     }
 
+    fn target_triple(&self) -> &str {
+        "nvptx64-nvidia-cuda"
+    }
+
     fn emit_llvm_used(&self) -> bool {
         true
     }
@@ -310,6 +363,71 @@ impl ExportBackendConfig for NvvmExportConfig {
 
     fn nvvm_ir_dialect(&self) -> Option<NvvmIrDialect> {
         Some(self.dialect)
+    }
+}
+
+// ============================================================================
+// MXMACA (MetaX) backend configuration
+// ============================================================================
+
+/// MXMACA data layout for MetaX GPU targets (xcore1000).
+///
+/// Obtained from `mxcc -S -emit-llvm` output on a simple .maca file.
+pub(super) const MACA_DATALAYOUT: &str = "e-p:64:64-p1:64:64-p2:32:32-p3:32:32-p4:64:64-\
+    p5:32:32-p6:32:32-i64:64-v16:16-v24:32-v32:32-v48:64-v96:128-v192:256-v256:256-\
+    v512:512-v1024:1024-v2048:2048-n32:64-S32-A5-G1-ni:7";
+
+/// MXMACA target triple.
+pub(super) const MACA_TARGET_TRIPLE: &str = "mxc-metax-macahca";
+
+/// Export configuration for MXMACA (MetaX GPU) backend.
+///
+/// Uses MXMACA-specific settings:
+/// - MXMACA data layout (xcore1000)
+/// - `mxc-metax-macahca` target triple
+/// - No NVVM metadata (not NVIDIA)
+/// - No PTX kernel keyword (uses `metaxgpu_kernel` calling convention)
+#[derive(Clone, Debug, Default)]
+pub struct MacaExportConfig;
+
+impl ExportBackendConfig for MacaExportConfig {
+    fn datalayout(&self) -> &str {
+        MACA_DATALAYOUT
+    }
+
+    fn target_triple(&self) -> &str {
+        MACA_TARGET_TRIPLE
+    }
+
+    fn emit_llvm_used(&self) -> bool {
+        false
+    }
+
+    fn emit_nvvmir_version(&self) -> bool {
+        false
+    }
+
+    fn nvvmir_version(&self) -> [i32; 4] {
+        [0, 0, 0, 0]
+    }
+
+    fn emit_all_kernel_annotations(&self) -> bool {
+        false
+    }
+
+    fn emit_ptx_kernel_keyword(&self) -> bool {
+        false
+    }
+
+    fn kernel_calling_convention(&self) -> KernelCallingConvention {
+        KernelCallingConvention::MetaxGpuKernel
+    }
+
+    /// MXMACA local memory lives in address space 5; the backend cannot
+    /// select a frame index in the generic address space (matches the
+    /// `alloca ..., addrspace(5)` emitted by MetaX clang).
+    fn alloca_address_space(&self) -> u32 {
+        5
     }
 }
 

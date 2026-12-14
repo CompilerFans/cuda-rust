@@ -11,6 +11,7 @@ pub use cuda_core::embedded::{
     artifact_bundles_from_binary_path, artifact_bundles_from_current_exe,
     embedded_modules_from_current_exe,
 };
+use cuda_core::embedded::{CUDA_DRIVER_BACKEND, CudaDriverBackend, directly_loadable_payload};
 use cuda_core::{CudaContext, CudaModule, DriverError};
 use oxide_artifacts::ArtifactEntryKind;
 use std::sync::Arc;
@@ -57,8 +58,9 @@ pub enum EmbeddedModuleError {
 
 /// Load a named embedded artifact bundle from the current executable.
 ///
-/// Cubin and PTX payloads are loaded directly with the CUDA driver. NVVM IR and
-/// LTOIR payloads are linked to an in-memory cubin for their original target.
+/// Cubin, PTX, and MXMACA device-binary payloads are loaded directly with the
+/// configured driver. NVVM IR and LTOIR payloads are linked to an in-memory cubin
+/// for their original target.
 /// A payload built for a standard pre-Blackwell target, such as `sm_86`, may
 /// instead be converted to PTX and JIT-compiled by the driver on Blackwell.
 pub fn load_embedded_module(
@@ -130,11 +132,22 @@ fn artifact_bundles_containing(
 /// All kernel symbols are therefore available regardless of which crate bundle
 /// they were compiled into.
 ///
-/// Bundles with non-PTX payloads (NVVM IR, LTOIR, cubin) are skipped; use
-/// `load_embedded_module` for those.
+/// Bundles with non-PTX payloads (NVVM IR, LTOIR, cubin, or MXMACA device
+/// binaries) are skipped; use `load_embedded_module` for those.
+///
+/// For MXMACA backend, this falls back to `load_embedded_module` since
+/// generic kernels also use `MacaDeviceBinary` payloads.
 pub fn load_all_ptx_bundles_merged(
     ctx: &Arc<CudaContext>,
 ) -> Result<Arc<CudaModule>, EmbeddedModuleError> {
+    if CUDA_DRIVER_BACKEND == CudaDriverBackend::MacaCuBridge {
+        // MXMACA: use load_embedded_module for generic kernels
+        return load_first_embedded_module(ctx);
+    }
+    if CUDA_DRIVER_BACKEND != CudaDriverBackend::NativeCuda {
+        return Err(EmbeddedModuleError::NoModules);
+    }
+
     let bundles = artifact_bundles_from_current_exe()?;
     let merged = merge_ptx_bundles(&bundles)?;
 
@@ -601,12 +614,14 @@ fn load_bundle(
     ctx: &Arc<CudaContext>,
     bundle: &OwnedArtifactBundle,
 ) -> Result<Arc<CudaModule>, EmbeddedModuleError> {
-    if let Some(cubin) = bundle.payload(ArtifactPayloadKind::Cubin) {
-        return Ok(ctx.load_module_from_image(cubin)?);
+    if let Some(image) = directly_loadable_payload(bundle) {
+        return Ok(ctx.load_module_from_image(image)?);
     }
 
-    if let Some(ptx) = bundle.payload(ArtifactPayloadKind::Ptx) {
-        return Ok(ctx.load_module_from_image(ptx)?);
+    if CUDA_DRIVER_BACKEND == CudaDriverBackend::MacaCuBridge {
+        return Err(EmbeddedModuleError::UnsupportedPayload {
+            name: bundle.name.clone(),
+        });
     }
 
     let expected_kernels = bundle
@@ -693,6 +708,7 @@ fn concrete_bundle_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxide_artifacts::OwnedArtifactPayload;
 
     fn bundle_with_target(target: &str) -> OwnedArtifactBundle {
         OwnedArtifactBundle {
@@ -1098,5 +1114,34 @@ $L__pubNames_end0:
         let by_anchor = artifact_bundles_containing(&ANCHOR).unwrap();
         let by_current_exe = artifact_bundles_from_current_exe().unwrap();
         assert_eq!(by_anchor, by_current_exe);
+    }
+
+    #[test]
+    fn mixed_bundle_uses_the_configured_driver_payload() {
+        let mut bundle = bundle_with_target("test-target");
+        bundle.payloads.extend([
+            OwnedArtifactPayload {
+                kind: ArtifactPayloadKind::Ptx,
+                name: "demo.ptx".to_string(),
+                bytes: b"ptx".to_vec(),
+            },
+            OwnedArtifactPayload {
+                kind: ArtifactPayloadKind::Cubin,
+                name: "demo.cubin".to_string(),
+                bytes: b"cubin".to_vec(),
+            },
+            OwnedArtifactPayload {
+                kind: ArtifactPayloadKind::MacaDeviceBinary,
+                name: "demo.devbin".to_string(),
+                bytes: b"\x7fELFmaca".to_vec(),
+            },
+        ]);
+
+        let expected = match CUDA_DRIVER_BACKEND {
+            CudaDriverBackend::NativeCuda => &b"cubin"[..],
+            CudaDriverBackend::MacaCuBridge => &b"\x7fELFmaca"[..],
+        };
+
+        assert_eq!(directly_loadable_payload(&bundle), Some(expected));
     }
 }

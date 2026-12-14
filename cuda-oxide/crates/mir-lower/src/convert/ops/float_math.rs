@@ -1182,6 +1182,7 @@ mod tests {
             crate::LoweringOptions {
                 allow_fma_contraction: false,
                 intrinsic_backend: crate::IntrinsicBackend::LlvmNvptx,
+                backend: crate::BackendTarget::Cuda,
                 module_disambiguator: None,
             },
         );
@@ -1532,6 +1533,7 @@ mod tests {
             crate::LoweringOptions {
                 allow_fma_contraction: true,
                 intrinsic_backend: crate::IntrinsicBackend::LlvmNvptx,
+                backend: crate::BackendTarget::Cuda,
                 module_disambiguator: None,
             },
         );
@@ -1581,6 +1583,7 @@ mod tests {
             crate::LoweringOptions {
                 allow_fma_contraction: true,
                 intrinsic_backend: crate::IntrinsicBackend::LibNvvm,
+                backend: crate::BackendTarget::Cuda,
                 module_disambiguator: None,
             },
         );

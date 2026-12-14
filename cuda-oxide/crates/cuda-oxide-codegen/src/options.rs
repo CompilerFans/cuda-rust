@@ -5,6 +5,16 @@
 
 use std::path::PathBuf;
 
+/// Target GPU backend.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TargetBackend {
+    /// NVIDIA CUDA (NVVM/PTX) — the default.
+    #[default]
+    Cuda,
+    /// MetaX GPU (MXMACA).
+    Maca,
+}
+
 /// Compiler control for materializing semantic IKET annotations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IketInstrumentation {
@@ -136,6 +146,12 @@ pub struct BackendOptions {
     pub llc_override: Option<PathBuf>,
     /// Explicit `opt` binary (was `CUDA_OXIDE_OPT`).
     pub opt_override: Option<PathBuf>,
+    /// Explicit `mxcc` binary used for MXMACA device-image generation.
+    pub mxcc_override: Option<PathBuf>,
+    /// MXMACA SDK root passed to `mxcc` via `--maca-path`.
+    pub maca_path: Option<PathBuf>,
+    /// Target GPU backend (CUDA or MXMACA).
+    pub backend: TargetBackend,
     /// Optional staged dialect-mir pass pipeline (`CUDA_OXIDE_MIR_PASSES`).
     ///
     /// Empty or `None` preserves the default pipeline. The available names
@@ -169,6 +185,9 @@ impl Default for BackendOptions {
             verbose: false,
             llc_override: None,
             opt_override: None,
+            mxcc_override: None,
+            maca_path: None,
+            backend: TargetBackend::Cuda,
             mir_pass_pipeline: None,
             module_disambiguator: None,
         }
@@ -186,6 +205,21 @@ impl BackendOptions {
 
     /// Read backend controls, reusing a hint already parsed by the frontend.
     pub fn from_env_with_device_hint(device_arch_hint: Option<DeviceArchHint>) -> Self {
+        Self::try_from_env_with_device_hint(device_arch_hint)
+            .unwrap_or_else(|message| panic!("{message}"))
+    }
+
+    /// Reads compatibility options from the environment and rejects an unknown
+    /// target backend instead of silently compiling for CUDA.
+    pub fn try_from_env() -> Result<Self, String> {
+        Self::try_from_env_with_device_hint(None)
+    }
+
+    fn try_from_env_with_device_hint(
+        device_arch_hint: Option<DeviceArchHint>,
+    ) -> Result<Self, String> {
+        let backend =
+            target_backend_from_value(std::env::var("CUDA_OXIDE_TARGET_BACKEND").ok().as_deref())?;
         let iket = match std::env::var("CUDA_OXIDE_IKET") {
             Err(std::env::VarError::NotPresent) => IketInstrumentation::Auto,
             Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
@@ -201,7 +235,7 @@ impl BackendOptions {
                 IketInstrumentation::Invalid(value.to_string_lossy().into_owned())
             }
         };
-        Self {
+        Ok(Self {
             iket,
             target_arch: std::env::var("CUDA_OXIDE_TARGET").ok(),
             target_arch_source: "CUDA_OXIDE_TARGET",
@@ -216,17 +250,31 @@ impl BackendOptions {
             verbose: std::env::var("CUDA_OXIDE_VERBOSE").is_ok(),
             llc_override: std::env::var("CUDA_OXIDE_LLC").ok().map(PathBuf::from),
             opt_override: std::env::var("CUDA_OXIDE_OPT").ok().map(PathBuf::from),
+            mxcc_override: std::env::var("CUDA_OXIDE_MXCC").ok().map(PathBuf::from),
+            maca_path: std::env::var("MACA_PATH").ok().map(PathBuf::from),
+            backend,
             mir_pass_pipeline: std::env::var("CUDA_OXIDE_MIR_PASSES").ok(),
             // Compilation identity, not an environment compatibility knob:
             // the pipeline host sets it from its own crate identity.
             module_disambiguator: None,
-        }
+        })
+    }
+}
+
+fn target_backend_from_value(value: Option<&str>) -> Result<TargetBackend, String> {
+    match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("cuda") => Ok(TargetBackend::Cuda),
+        Some("maca") => Ok(TargetBackend::Maca),
+        Some(_) => Err(format!(
+            "invalid CUDA_OXIDE_TARGET_BACKEND value `{}`; expected `cuda` or `maca`",
+            value.unwrap_or_default()
+        )),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::DeviceArchHint;
+    use super::*;
 
     #[test]
     fn supplied_device_hint_takes_precedence_over_the_environment() {
@@ -287,5 +335,21 @@ mod tests {
             DeviceArchHint::from_env_value(Err(std::env::VarError::NotUnicode(raw))).unwrap();
         assert!(matches!(hint, DeviceArchHint::Invalid(_)));
         assert!(hint.as_device_arch().is_err());
+    }
+
+    #[test]
+    fn target_backend_uses_the_dedicated_environment_value() {
+        assert_eq!(target_backend_from_value(None), Ok(TargetBackend::Cuda));
+        assert_eq!(
+            target_backend_from_value(Some("cuda")),
+            Ok(TargetBackend::Cuda)
+        );
+        assert_eq!(
+            target_backend_from_value(Some("MACA")),
+            Ok(TargetBackend::Maca)
+        );
+        assert!(target_backend_from_value(Some("macaa")).is_err());
+        assert!(target_backend_from_value(Some("")).is_err());
+        assert!(target_backend_from_value(Some("/tmp/librustc_codegen_cuda.so")).is_err());
     }
 }

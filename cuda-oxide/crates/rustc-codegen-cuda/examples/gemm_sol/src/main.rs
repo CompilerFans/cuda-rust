@@ -1652,7 +1652,7 @@ mod kernels {
                     // Lanes 1-31 read the mailbox lane 0 just wrote, and lane 0
                     // can stall above waiting for reader acks; without this sync
                     // they race ahead and can read the previous tile's has_work.
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
                     if has_work == 0 {
                         break;
@@ -1676,7 +1676,7 @@ mod kernels {
                         // All lanes wait, then sync before lane 0 issues the
                         // loads that let MMA re-arm this barrier (same
                         // no-stranding rule as the MMA warp's K-loop).
-                        warp::sync_mask(u32::MAX);
+                        warp::sync_mask(u64::MAX);
 
                         if is_lane0 {
                             let k_base = (k_idx * 64) as i32;
@@ -1752,7 +1752,7 @@ mod kernels {
                     tile_parity ^= 1;
 
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -1796,7 +1796,7 @@ mod kernels {
                         // means the barrier can never advance past a lane that
                         // is still waiting on it -- no lane can strand one
                         // parity short of a stopped barrier.
-                        warp::sync_mask(u32::MAX);
+                        warp::sync_mask(u64::MAX);
 
                         if is_lane0 {
                             let smem_a_base = if stage == 0 {
@@ -1886,7 +1886,7 @@ mod kernels {
                     // Save tile coords to local regs (TILE_INFO may be overwritten by TMA later)
                     let tile_m = *(&raw const TILE_INFO as *const u32).add(0);
                     let tile_n = *(&raw const TILE_INFO as *const u32).add(1);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -2193,7 +2193,7 @@ mod kernels {
                     }
                     // All lanes wait, then sync before lane 0 issues the loads
                     // that let MMA re-arm this barrier (no-stranding rule).
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
 
                     if is_lane0 {
                         let k_base = (k_idx * 64) as i32;
@@ -2274,8 +2274,8 @@ mod kernels {
                         fence_proxy_async_shared_cta();
                     }
 
-                    is_canceled = warp::shuffle_sync(u32::MAX, is_canceled, 0);
-                    first_stolen = warp::shuffle_sync(u32::MAX, first_stolen, 0);
+                    is_canceled = warp::shuffle_sync(u64::MAX, is_canceled, 0);
+                    first_stolen = warp::shuffle_sync(u64::MAX, first_stolen, 0);
 
                     if is_canceled == 0 {
                         if is_lane0 {
@@ -2323,7 +2323,7 @@ mod kernels {
                             // All lanes wait, then sync before lane 0 issues the
                             // loads that let MMA re-arm this barrier
                             // (no-stranding rule).
-                            warp::sync_mask(u32::MAX);
+                            warp::sync_mask(u64::MAX);
 
                             if is_lane0 {
                                 let k_base = (k_idx * 64) as i32;
@@ -2395,7 +2395,7 @@ mod kernels {
                     tile_parity ^= 1;
 
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -2437,7 +2437,7 @@ mod kernels {
                         // means the barrier can never advance past a lane that
                         // is still waiting on it -- no lane can strand one
                         // parity short of a stopped barrier.
-                        warp::sync_mask(u32::MAX);
+                        warp::sync_mask(u64::MAX);
 
                         if is_lane0 {
                             let smem_a_base = if stage == 0 {
@@ -2523,7 +2523,7 @@ mod kernels {
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
                     let tile_m = *(&raw const TILE_INFO as *const u32).add(0);
                     let tile_n = *(&raw const TILE_INFO as *const u32).add(1);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -2853,7 +2853,7 @@ mod kernels {
                     }
                     // All lanes wait, then sync before lane 0 issues the loads
                     // that let MMA re-arm this barrier (no-stranding rule).
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
 
                     // Arm the local completion barrier and issue the per-CTA A
                     // copy before advertising that this CTA is ready for B multicast.
@@ -2974,8 +2974,8 @@ mod kernels {
                             fence_proxy_async_generic_release_shared_cta_cluster();
                         }
 
-                        is_canceled = warp::shuffle_sync(u32::MAX, is_canceled, 0);
-                        first_stolen = warp::shuffle_sync(u32::MAX, first_stolen, 0);
+                        is_canceled = warp::shuffle_sync(u64::MAX, is_canceled, 0);
+                        first_stolen = warp::shuffle_sync(u64::MAX, first_stolen, 0);
 
                         if is_canceled == 0 {
                             if is_lane0 {
@@ -3021,7 +3021,7 @@ mod kernels {
                             // All lanes wait, then sync before lane 0 issues the
                             // loads that let MMA re-arm this barrier
                             // (no-stranding rule).
-                            warp::sync_mask(u32::MAX);
+                            warp::sync_mask(u64::MAX);
 
                             // Arm the local barrier and start A before advertising
                             // readiness for the cluster-wide B multicast.
@@ -3120,7 +3120,7 @@ mod kernels {
                     tile_parity ^= 1;
 
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -3162,7 +3162,7 @@ mod kernels {
                         // means the barrier can never advance past a lane that
                         // is still waiting on it -- no lane can strand one
                         // parity short of a stopped barrier.
-                        warp::sync_mask(u32::MAX);
+                        warp::sync_mask(u64::MAX);
 
                         if is_lane0 {
                             let smem_a_base = if stage == 0 {
@@ -3248,7 +3248,7 @@ mod kernels {
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
                     let tile_m = *(&raw const TILE_INFO as *const u32).add(0);
                     let tile_n = *(&raw const TILE_INFO as *const u32).add(1);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -3655,7 +3655,7 @@ mod kernels {
                     while !mbarrier_try_wait_parity(mma_bar_const, mma_parity) {}
                     // All lanes wait, then sync before lane 0 issues the loads
                     // that let MMA re-arm this barrier (no-stranding rule).
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
 
                     // BARRIER ALIASING PROTOCOL (cta_group::2):
                     // PEER_BIT_MASK clears bit 24 of the barrier address, redirecting both
@@ -3739,8 +3739,8 @@ mod kernels {
                         fence_proxy_async_generic_release_shared_cta_cluster();
                     }
 
-                    is_canceled = warp::shuffle_sync(u32::MAX, is_canceled, 0);
-                    first_stolen = warp::shuffle_sync(u32::MAX, first_stolen, 0);
+                    is_canceled = warp::shuffle_sync(u64::MAX, is_canceled, 0);
+                    first_stolen = warp::shuffle_sync(u64::MAX, first_stolen, 0);
 
                     if is_canceled == 0 {
                         if is_lane0 {
@@ -3834,7 +3834,7 @@ mod kernels {
                         // All lanes wait, then sync before lane 0 issues the
                         // loads that let MMA re-arm this barrier
                         // (no-stranding rule).
-                        warp::sync_mask(u32::MAX);
+                        warp::sync_mask(u64::MAX);
 
                         if is_lane0 {
                             if elect_one_cta {
@@ -3883,7 +3883,7 @@ mod kernels {
                     tile_parity ^= 1;
 
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }
@@ -3966,7 +3966,7 @@ mod kernels {
                             // lane still waiting on it, so no lane can strand one
                             // parity short (the seed-0 hang in the B200 mbarrier
                             // perturbation sweep).
-                            warp::sync_mask(u32::MAX);
+                            warp::sync_mask(u64::MAX);
 
                             if is_lane0 {
                                 let mut j: u32 = 0;
@@ -4052,7 +4052,7 @@ mod kernels {
                     let has_work = *(&raw const TILE_INFO as *const u32).add(2);
                     let tile_m = *(&raw const TILE_INFO as *const u32).add(0);
                     let tile_n = *(&raw const TILE_INFO as *const u32).add(1);
-                    warp::sync_mask(u32::MAX);
+                    warp::sync_mask(u64::MAX);
                     if is_lane0 {
                         mbarrier_arrive(&raw const TILE_INFO_FREE);
                     }

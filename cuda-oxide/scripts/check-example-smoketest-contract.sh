@@ -551,6 +551,10 @@ CATEGORY_LISTS = (
     "BLACKWELL_COMPILE_EXAMPLES",
     "SM100_COMPILE_EXAMPLES",
     "ERROR_EXAMPLES",
+    "PTX_INSPECT_EXAMPLES",
+    "NV_FEATURE_EXAMPLES",
+    "HMM_EXAMPLES",
+    "MACA_LIMIT_EXAMPLES",
 )
 by_name = dict(lists)
 missing_arrays = [name for name in CATEGORY_LISTS if name not in by_name]

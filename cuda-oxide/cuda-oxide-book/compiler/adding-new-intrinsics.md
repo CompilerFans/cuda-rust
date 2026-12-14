@@ -149,7 +149,7 @@ qualified domain name (FQDN) comes from `CrateDef::name()` via
 arm checks the FQDN:
 
 ```rust
-"cuda_intrinsics::__cuda_oxide_intrinsic_abi_v1::i0001"
+"cuda_intrinsics::__cuda_oxide_intrinsic_abi_v2::i0001"
 | "cuda_device::thread::threadIdx_x"
 | "cuda_device::threadIdx_x" => {
     require_arity(name, args.len(), 0, &loc)?;
@@ -588,7 +588,7 @@ describe), every file you need to touch, in order:
 
 For a catalog intrinsic, steps 2 through 4 are not yours to write. Extend the
 appropriate `intrinsics/overlay/*.toml` family, append the ABI entry in
-`intrinsics/abi-v1.toml`, add evidence only when the route requires it, and
+`intrinsics/abi-v2.toml`, add evidence only when the route requires it, and
 regenerate. `intrinsics/catalog.json` is generated and must not be edited by
 hand. See [Catalog-Generated Intrinsics](catalog-generated-intrinsics.md) for the
 complete workflow.

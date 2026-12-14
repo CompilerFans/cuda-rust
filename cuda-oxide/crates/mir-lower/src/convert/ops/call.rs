@@ -61,6 +61,8 @@
 //! callee declaration carried `addrspace(3)`. The verifier rejected the
 //! mismatch.
 
+use super::float_math::{FastFloatBinop, FloatMathLowering};
+use crate::convert::intrinsics::common::{call_intrinsic, create_f32_const, create_f64_const};
 use crate::convert::target_stable_storage::coerce_target_stable_value;
 use crate::convert::types::{
     StructLayoutInfo, TransparentScalarAbiInfo, build_struct_slot_map, convert_function_type,
@@ -71,9 +73,12 @@ use crate::helpers;
 use dialect_mir::ops::{MirCallOp, MirFuncOp};
 use dialect_mir::rust_intrinsics::{self, RustFloatMathIntrinsic};
 use dialect_mir::types::{MirDisjointSliceType, MirSliceType, MirStructType, MirTupleType};
-use llvm_export::attributes::IntegerOverflowFlagsAttr;
+use llvm_export::attributes::{
+    FCmpPredicateAttr, FastmathFlags, FastmathFlagsAttr, IntegerOverflowFlagsAttr,
+};
 use llvm_export::op_interfaces::{
-    BinArithOp, CastOpInterface, CastOpWithNNegInterface, IntBinArithOpWithOverflowFlag,
+    BinArithOp, CastOpInterface, CastOpWithNNegInterface, FloatBinArithOpWithFastMathFlags,
+    IntBinArithOpWithOverflowFlag,
 };
 use llvm_export::ops as llvm;
 use llvm_export::types as llvm_types;
@@ -259,6 +264,12 @@ pub fn convert(
     }
 
     if let Some(intrinsic) = RustFloatMathIntrinsic::from_placeholder_callee(&callee_name) {
+        // MXMACA: the fork-local implementation remaps libdevice `__nv_*`
+        // entry points to `mc_math_func_*`; the shared `float_math` module
+        // does not carry the MACA naming yet.
+        if crate::context::lowering_options(ctx).backend == crate::BackendTarget::Maca {
+            return convert_rust_float_math_intrinsic(ctx, rewriter, op, intrinsic);
+        }
         return super::float_math::convert_rust_float_math_intrinsic(ctx, rewriter, op, intrinsic);
     }
 
@@ -266,13 +277,13 @@ pub fn convert(
         return convert_rust_select_unpredictable(ctx, rewriter, op);
     }
 
-    let callee_ident: pliron::identifier::Identifier = {
-        let resolved_name = resolve_device_extern_symbol(&callee_name);
-
-        resolved_name
-            .try_into()
-            .expect("callee name should have been legalized during MIR import")
-    };
+    let cuda_callee_name = resolve_device_extern_symbol(&callee_name);
+    let is_device_math_call = cuda_callee_name.starts_with("__nv_");
+    let resolved_callee_name = backend_math_symbol(ctx, &cuda_callee_name);
+    let callee_ident: pliron::identifier::Identifier = resolved_callee_name
+        .as_str()
+        .try_into()
+        .expect("callee name should have been legalized during MIR import");
 
     let args: Vec<Value> = op.deref(ctx).operands().collect();
 
@@ -353,20 +364,17 @@ pub fn convert(
     // have no MIR body and therefore no emitted declaration. Without a module
     // declaration the verifier rejects the call ("Symbol __nv_asinf not found").
     // Declare it here with the call's signature, mirroring the float-math
-    // intrinsic path; the symbol is bound against libdevice at the cubin-link
-    // stage just like `__nv_expf`/`__nv_sqrtf`.
+    // intrinsic path. CUDA binds it against libdevice; MACA rewrites it to
+    // `mc_math_func_*`, which mxcc resolves from the SDK device math library.
     {
-        let resolved_name = resolve_device_extern_symbol(&callee_name);
         let parent_block = op.deref(ctx).get_parent_block();
-        if resolved_name.starts_with("__nv_")
-            && let Some(parent_block) = parent_block
-        {
+        if is_device_math_call && let Some(parent_block) = parent_block {
             let loc = op.deref(ctx).loc().clone();
-            helpers::ensure_intrinsic_declared(ctx, parent_block, &resolved_name, func_type)
+            helpers::ensure_intrinsic_declared(ctx, parent_block, &resolved_callee_name, func_type)
                 .map_err(|e| {
                     pliron::input_error!(
                         loc,
-                        "Failed to declare libdevice extern {resolved_name}: {e}"
+                        "Failed to declare device math extern {resolved_callee_name}: {e}"
                     )
                 })?;
         }
@@ -584,7 +592,6 @@ fn convert_rust_bit_intrinsic(
         .map_err(|e| pliron::input_error!(loc.clone(), "Failed to declare intrinsic: {e}"))?;
 
     let sym_name: pliron::identifier::Identifier = intrinsic_name
-        .as_str()
         .try_into()
         .map_err(|e| pliron::input_error!(loc.clone(), "Invalid intrinsic name: {:?}", e))?;
     let llvm_call = llvm::CallOp::new(
@@ -659,7 +666,6 @@ fn convert_rust_saturating_intrinsic(
         .map_err(|e| pliron::input_error!(loc.clone(), "Failed to declare intrinsic: {e}"))?;
 
     let sym_name: pliron::identifier::Identifier = intrinsic_name
-        .as_str()
         .try_into()
         .map_err(|e| pliron::input_error!(loc.clone(), "Invalid intrinsic name: {:?}", e))?;
     let llvm_call = llvm::CallOp::new(
@@ -946,6 +952,320 @@ fn convert_rust_carrying_mul_add(
     rewriter.insert_operation(ctx, insert_high.get_operation());
 
     rewriter.replace_operation(ctx, op, insert_high.get_operation());
+    Ok(())
+}
+
+/// Lower placeholder calls for rustc's `f32` / `f64` math intrinsics.
+///
+/// Simple scalar operations go to LLVM intrinsics so the ordinary llc -> PTX
+/// path can lower them directly, and float `max`/`min` expand to an ordered
+/// compare/select. Transcendentals and other libdevice-owned operations still
+/// lower to `__nv_*` calls, which need libdevice linked at the IR level or
+/// the NVVM IR route.
+fn convert_rust_float_math_intrinsic(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    intrinsic: RustFloatMathIntrinsic,
+) -> Result<()> {
+    let loc = op.deref(ctx).loc().clone();
+    if op.deref(ctx).get_num_results() != 1 {
+        return pliron::input_err!(loc, "Rust float math intrinsic call must have one result");
+    }
+
+    let args: Vec<Value> = op.deref(ctx).operands().collect();
+    let expected_args = intrinsic.arg_count();
+    if args.len() != expected_args {
+        return pliron::input_err!(
+            loc,
+            "Rust float math intrinsic requires {expected_args} operand(s)"
+        );
+    }
+
+    // `f*_fast` intrinsics lower to LLVM float binops with fast-math flags,
+    // not to a libdevice call. Route them off the libdevice path before any
+    // intrinsic-name lookup so polymorphic-over-T arithmetic on `f32` and
+    // `f64` both work without per-type intrinsic dispatch.
+    if let Some(binop) = intrinsic.fast_binop() {
+        return lower_fast_binop(ctx, rewriter, op, &args, binop, loc);
+    }
+
+    if let Some(predicate) = intrinsic.minmax_nsz_predicate() {
+        return lower_float_minmax_nsz(ctx, rewriter, op, &args, predicate);
+    }
+
+    let result_mir_ty = op.deref(ctx).get_result(0).get_type(ctx);
+    let result_ty = convert_type(ctx, result_mir_ty).map_err(anyhow_to_pliron)?;
+
+    // IEEE-754-2019 min/max and min/max-number expand inline in the shared
+    // lowering and never call libdevice, so reuse that expansion for MACA too.
+    if matches!(
+        intrinsic,
+        RustFloatMathIntrinsic::MaximumF32
+            | RustFloatMathIntrinsic::MinimumF32
+            | RustFloatMathIntrinsic::MaximumNumberF32
+            | RustFloatMathIntrinsic::MinimumNumberF32
+            | RustFloatMathIntrinsic::MaximumF64
+            | RustFloatMathIntrinsic::MinimumF64
+            | RustFloatMathIntrinsic::MaximumNumberF64
+            | RustFloatMathIntrinsic::MinimumNumberF64
+    ) {
+        return super::float_math::convert_rust_float_math_intrinsic(ctx, rewriter, op, intrinsic);
+    }
+
+    // MXMACA's `mc_math_func_round*` and `llvm.round` both flush the sign of a
+    // zero result. Rust's `round` is round-half-away-from-zero with the input
+    // sign preserved, so build it from `copysign(trunc(|x| + 0.5), x)`.
+    if crate::context::lowering_options(ctx).backend == crate::BackendTarget::Maca
+        && matches!(
+            intrinsic,
+            RustFloatMathIntrinsic::RoundF32 | RustFloatMathIntrinsic::RoundF64
+        )
+    {
+        let is_f64 = matches!(intrinsic, RustFloatMathIntrinsic::RoundF64);
+        return lower_maca_round(ctx, rewriter, op, args[0], result_ty, is_f64, loc);
+    }
+
+    // The rounding and sign intrinsics have direct LLVM equivalents that the
+    // NVPTX backend selects without a libdevice call; everything else (and
+    // every op under the libNVVM backend) stays on libdevice. See
+    // `float_math_intrinsic_symbol` for the dispatch and
+    // `llvm_intrinsic_name` for the per-op PTX mapping and instruction counts.
+    // MXMACA remaps libdevice `__nv_*` entry points to `mc_math_func_*`.
+    let intrinsic_name = float_math_intrinsic_symbol(ctx, intrinsic, result_ty, loc.clone())?;
+
+    let arg_types = args.iter().map(|arg| arg.get_type(ctx)).collect::<Vec<_>>();
+    let func_ty = llvm_types::FuncType::get(ctx, result_ty, arg_types, false);
+    let parent_block = op.deref(ctx).get_parent_block().ok_or_else(|| {
+        pliron::input_error!(
+            loc.clone(),
+            "Rust float math intrinsic call has no parent block"
+        )
+    })?;
+    helpers::ensure_intrinsic_declared(ctx, parent_block, intrinsic_name, func_ty)
+        .map_err(|e| pliron::input_error!(loc.clone(), "Failed to declare intrinsic: {e}"))?;
+
+    let sym_name: pliron::identifier::Identifier = intrinsic_name
+        .try_into()
+        .map_err(|e| pliron::input_error!(loc.clone(), "Invalid intrinsic name: {:?}", e))?;
+    let llvm_call = llvm::CallOp::new(ctx, CallOpCallable::Direct(sym_name), func_ty, args);
+    rewriter.insert_operation(ctx, llvm_call.get_operation());
+    rewriter.replace_operation(ctx, op, llvm_call.get_operation());
+
+    Ok(())
+}
+
+/// Lower Rust's `round` for MXMACA without relying on a library or LLVM
+/// intrinsic that mishandles negative zero.
+fn lower_maca_round(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    value: Value,
+    result_ty: TypeHandle,
+    is_f64: bool,
+    loc: pliron::location::Location,
+) -> Result<()> {
+    let (fabs_name, trunc_name, copysign_name, half) = if is_f64 {
+        (
+            "llvm_fabs_f64",
+            "llvm_trunc_f64",
+            "llvm_copysign_f64",
+            create_f64_const(ctx, rewriter, 0.5),
+        )
+    } else {
+        (
+            "llvm_fabs_f32",
+            "llvm_trunc_f32",
+            "llvm_copysign_f32",
+            create_f32_const(ctx, rewriter, 0.5),
+        )
+    };
+    let unary_ty = llvm_types::FuncType::get(ctx, result_ty, vec![result_ty], false);
+    let binary_ty = llvm_types::FuncType::get(ctx, result_ty, vec![result_ty, result_ty], false);
+    let abs = call_intrinsic(ctx, rewriter, op, fabs_name, unary_ty, vec![value])?;
+    let abs_value = abs.deref(ctx).get_result(0);
+    let biased =
+        llvm::FAddOp::new_with_fast_math_flags(ctx, abs_value, half, FastmathFlagsAttr::default());
+    rewriter.insert_operation(ctx, biased.get_operation());
+    let biased = biased.get_operation().deref(ctx).get_result(0);
+    let truncated = call_intrinsic(ctx, rewriter, op, trunc_name, unary_ty, vec![biased])?;
+    let truncated = truncated.deref(ctx).get_result(0);
+    let rounded = call_intrinsic(
+        ctx,
+        rewriter,
+        op,
+        copysign_name,
+        binary_ty,
+        vec![truncated, value],
+    )?;
+    let _ = loc;
+    rewriter.replace_operation(ctx, op, rounded);
+    Ok(())
+}
+
+/// Resolve the callee symbol a float-math intrinsic lowers to under the
+/// active intrinsic backend.
+///
+/// * [`IntrinsicBackend::LlvmNvptx`](crate::IntrinsicBackend::LlvmNvptx):
+///   rounding and sign ops use the native LLVM intrinsics (see
+///   [`RustFloatMathIntrinsic::llvm_intrinsic_name`]); everything else uses
+///   libdevice.
+/// * [`IntrinsicBackend::LibNvvm`](crate::IntrinsicBackend::LibNvvm): every
+///   op stays on libdevice. The legacy LLVM 7-based NVVM IR dialect predates
+///   `llvm.roundeven.*` (added in LLVM 11) and admits only a small intrinsic
+///   allow-list, so `__nv_*` calls are the only spelling that is portable
+///   across every libNVVM input dialect.
+///
+/// This dispatch mirrors the pre-lowering libdevice prediction in the
+/// pipeline (`is_libdevice_backed_placeholder` vs
+/// `is_backend_dependent_libdevice_placeholder` in
+/// `dialect_mir::rust_intrinsics`): a rounding or sign op emits a `__nv_*`
+/// symbol precisely when the LibNvvm backend was selected.
+fn float_math_intrinsic_symbol(
+    ctx: &Context,
+    intrinsic: RustFloatMathIntrinsic,
+    result_ty: TypeHandle,
+    loc: pliron::location::Location,
+) -> Result<&'static str> {
+    if crate::context::lowering_options(ctx).backend == crate::BackendTarget::Maca {
+        // `mc_math_func_round*` does not preserve the sign of a zero result
+        // (`round(-0.4)` yields `+0.0`). MXMACA's LLVM lowers `llvm.round.*`
+        // with the required sign, so keep that intrinsic for `round` only;
+        // every other op stays on the MC math library.
+        if matches!(
+            intrinsic,
+            RustFloatMathIntrinsic::RoundF32 | RustFloatMathIntrinsic::RoundF64
+        ) && let Some(llvm_name) = intrinsic.llvm_intrinsic_name(ctx, result_ty, loc.clone())?
+        {
+            return Ok(llvm_name);
+        }
+        let libdevice_name = intrinsic.libdevice_name(ctx, result_ty, loc.clone())?;
+        return Ok(backend_math_symbol(ctx, libdevice_name).leak());
+    }
+    match crate::context::lowering_options(ctx).intrinsic_backend {
+        crate::IntrinsicBackend::LlvmNvptx => {
+            match intrinsic.llvm_intrinsic_name(ctx, result_ty, loc.clone())? {
+                Some(llvm_name) => Ok(llvm_name),
+                None => intrinsic.libdevice_name(ctx, result_ty, loc),
+            }
+        }
+        crate::IntrinsicBackend::LibNvvm => intrinsic.libdevice_name(ctx, result_ty, loc),
+    }
+}
+
+/// Lower Rust's NaN-ignoring `min` and `max` contract without libdevice.
+///
+/// LLVM 21's legacy `llvm.maxnum` / `llvm.minnum` intrinsics propagate a
+/// signaling NaN, whereas Rust requires either kind of NaN to be ignored when
+/// paired with a number. Mirror the definition in `core::intrinsics` exactly:
+/// select `y` when `x` is NaN or `y` compares at least/as-most `x`, otherwise
+/// select `x`. An unordered `y` comparison is false, so a NaN in `y` selects
+/// the numeric `x`.
+fn lower_float_minmax_nsz(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    args: &[Value],
+    ordered_predicate: FCmpPredicateAttr,
+) -> Result<()> {
+    let [x, y] = args else {
+        return pliron::input_err!(
+            op.deref(ctx).loc(),
+            "Rust float min/max intrinsic requires two operands"
+        );
+    };
+
+    let x_is_nan = llvm::FCmpOp::new(ctx, FCmpPredicateAttr::UNO, *x, *x).get_operation();
+    set_empty_fastmath_flags(ctx, x_is_nan);
+    rewriter.insert_operation(ctx, x_is_nan);
+
+    let y_ordered_against_x = llvm::FCmpOp::new(ctx, ordered_predicate, *y, *x).get_operation();
+    set_empty_fastmath_flags(ctx, y_ordered_against_x);
+    rewriter.insert_operation(ctx, y_ordered_against_x);
+
+    let y_is_ordered_choice = y_ordered_against_x.deref(ctx).get_result(0);
+    let ordered_result = llvm::SelectOp::new(ctx, y_is_ordered_choice, *y, *x).get_operation();
+    rewriter.insert_operation(ctx, ordered_result);
+
+    let x_is_nan_value = x_is_nan.deref(ctx).get_result(0);
+    let ordered_result_value = ordered_result.deref(ctx).get_result(0);
+    let result = llvm::SelectOp::new(ctx, x_is_nan_value, *y, ordered_result_value).get_operation();
+    rewriter.insert_operation(ctx, result);
+    rewriter.replace_operation(ctx, op, result);
+    Ok(())
+}
+
+/// Attach empty fast-math flags to a float op.
+///
+/// Upstream `FCmpOp` carries the FastMathFlags interface, whose verifier
+/// requires the `llvm_fast_math_flags` attribute to be present (it is not
+/// set by `FCmpOp::new`). The min/max expansion must stay exactly IEEE
+/// ordered/unordered, so no relaxation flag is ever appropriate here.
+fn set_empty_fastmath_flags(ctx: &mut Context, op: Ptr<Operation>) {
+    let key: pliron::identifier::Identifier = "llvm_fast_math_flags".try_into().unwrap();
+    op.deref_mut(ctx)
+        .attributes
+        .set(key, FastmathFlagsAttr::default());
+}
+
+/// Lower a `core::intrinsics::f*_fast` placeholder call to the matching
+/// LLVM float binop with fast-math flags.
+///
+/// The `f*_fast` family is generic over `T: FloatPrimitive`; rustc gives it
+/// no MIR body, so the importer emitted a placeholder `mir.call` and any
+/// downstream attempt to resolve the call as a symbol fails LLVM module
+/// verification. Replacing the call with a binop here gives LLVM the explicit
+/// `fast` fast-math flag set promised by the Rust intrinsic contract, so f32
+/// and f64 monomorphizations both work without per-type intrinsic dispatch.
+/// A compilation-wide no-FMA request removes only the contraction permission;
+/// all other finite-input relaxations remain intact.
+fn fast_float_intrinsic_flags(ctx: &Context) -> FastmathFlagsAttr {
+    // pliron-llvm's `FastmathFlagsAttr::default()` is `FastmathFlags::empty()`;
+    // `core::intrinsics::f*_fast` needs the explicit LLVM `fast` flag group.
+    let mut flags = FastmathFlags::FAST;
+    if !crate::context::lowering_options(ctx).allow_fma_contraction {
+        flags.remove(FastmathFlags::CONTRACT);
+    }
+    flags.into()
+}
+
+fn lower_fast_binop(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    args: &[Value],
+    binop: FastFloatBinop,
+    loc: pliron::location::Location,
+) -> Result<()> {
+    let (lhs, rhs) = match args {
+        [a, b] => (*a, *b),
+        _ => {
+            return pliron::input_err!(loc, "f*_fast intrinsic call must have exactly 2 operands");
+        }
+    };
+
+    let flags = fast_float_intrinsic_flags(ctx);
+    let llvm_op = match binop {
+        FastFloatBinop::Add => {
+            llvm::FAddOp::new_with_fast_math_flags(ctx, lhs, rhs, flags).get_operation()
+        }
+        FastFloatBinop::Sub => {
+            llvm::FSubOp::new_with_fast_math_flags(ctx, lhs, rhs, flags).get_operation()
+        }
+        FastFloatBinop::Mul => {
+            llvm::FMulOp::new_with_fast_math_flags(ctx, lhs, rhs, flags).get_operation()
+        }
+        FastFloatBinop::Div => {
+            llvm::FDivOp::new_with_fast_math_flags(ctx, lhs, rhs, flags).get_operation()
+        }
+        FastFloatBinop::Rem => {
+            llvm::FRemOp::new_with_fast_math_flags(ctx, lhs, rhs, flags).get_operation()
+        }
+    };
+
+    rewriter.insert_operation(ctx, llvm_op);
+    rewriter.replace_operation(ctx, op, llvm_op);
     Ok(())
 }
 
@@ -1434,9 +1754,43 @@ fn resolve_device_extern_symbol(callee_name: &str) -> String {
         .unwrap_or_else(|| callee_name.to_string())
 }
 
+/// Map CUDA libdevice spellings to the matching MXMACA device-math symbols.
+///
+/// MXMACA's math bitcode exports the same suffix table under
+/// `mc_math_func_*`; `mxcc --maca-path` links that library automatically.
+fn backend_math_symbol(ctx: &Context, cuda_name: &str) -> String {
+    if crate::context::lowering_options(ctx).backend == crate::BackendTarget::Maca
+        && let Some(suffix) = cuda_name.strip_prefix("__nv_")
+    {
+        return format!("mc_math_func_{suffix}");
+    }
+    cuda_name.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maca_rewrites_cuda_libdevice_names_to_device_math_library() {
+        let mut ctx = Context::new();
+        crate::context::set_lowering_options(
+            &mut ctx,
+            crate::LoweringOptions {
+                allow_fma_contraction: true,
+                backend: crate::BackendTarget::Maca,
+                intrinsic_backend: crate::IntrinsicBackend::LlvmNvptx,
+                module_disambiguator: None,
+            },
+        );
+
+        assert_eq!(backend_math_symbol(&ctx, "__nv_sinf"), "mc_math_func_sinf");
+        assert_eq!(
+            backend_math_symbol(&ctx, "__nv_powif"),
+            "mc_math_func_powif"
+        );
+        assert_eq!(backend_math_symbol(&ctx, "user_function"), "user_function");
+    }
 
     #[test]
     fn nested_transparent_arg_uses_scalar_when_callee_param_is_scalar() {

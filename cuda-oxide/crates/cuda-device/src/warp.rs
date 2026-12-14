@@ -40,6 +40,8 @@
 //! }
 //! ```
 
+use crate::WaveMask;
+
 // =============================================================================
 // Lane Identification
 // =============================================================================
@@ -95,8 +97,8 @@ pub fn lane_id() -> u32 {
 /// `(ballot & lanemask_lt()).count_ones()` is the number of earlier lanes that
 /// satisfied the ballot predicate.
 #[inline(never)]
-pub fn lanemask_lt() -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn lanemask_lt() -> crate::WaveMask {
+    // Lowered to: call i32 @llvm.nvvm.read.ptx.sreg.lanemask.lt()
     unreachable!("lanemask_lt called outside CUDA kernel context")
 }
 
@@ -106,8 +108,8 @@ pub fn lanemask_lt() -> u32 {
 /// `i` the result is `(1 << (i + 1)) - 1` (i.e. `lanemask_lt() | lanemask_eq()`),
 /// giving an inclusive prefix mask.
 #[inline(never)]
-pub fn lanemask_le() -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn lanemask_le() -> crate::WaveMask {
+    // Lowered to: call i32 @llvm.nvvm.read.ptx.sreg.lanemask.le()
     unreachable!("lanemask_le called outside CUDA kernel context")
 }
 
@@ -117,8 +119,8 @@ pub fn lanemask_le() -> u32 {
 /// `i` the result is `1 << i` — equivalent to `1u32 << lane_id()` but read
 /// directly from a hardware register.
 #[inline(never)]
-pub fn lanemask_eq() -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn lanemask_eq() -> crate::WaveMask {
+    // Lowered to: call i32 @llvm.nvvm.read.ptx.sreg.lanemask.eq()
     unreachable!("lanemask_eq called outside CUDA kernel context")
 }
 
@@ -127,8 +129,8 @@ pub fn lanemask_eq() -> u32 {
 /// PTX `%lanemask_ge` (LLVM `@llvm.nvvm.read.ptx.sreg.lanemask.ge`). For lane
 /// `i` the result sets bits `i..=31` (i.e. `lanemask_gt() | lanemask_eq()`).
 #[inline(never)]
-pub fn lanemask_ge() -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn lanemask_ge() -> crate::WaveMask {
+    // Lowered to: call i32 @llvm.nvvm.read.ptx.sreg.lanemask.ge()
     unreachable!("lanemask_ge called outside CUDA kernel context")
 }
 
@@ -138,8 +140,8 @@ pub fn lanemask_ge() -> u32 {
 /// `i` the result sets bits `(i + 1)..=31`. Useful for "lanes after me" suffix
 /// scans and for finding the next active lane via `(ballot & lanemask_gt())`.
 #[inline(never)]
-pub fn lanemask_gt() -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn lanemask_gt() -> crate::WaveMask {
+    // Lowered to: call i32 @llvm.nvvm.read.ptx.sreg.lanemask.gt()
     unreachable!("lanemask_gt called outside CUDA kernel context")
 }
 
@@ -161,7 +163,7 @@ include!("generated/warp_sreg.rs");
 /// # Example
 ///
 /// ```rust,ignore
-/// let mask = warp::ballot_sync(u32::MAX, some_predicate);
+/// let mask = warp::ballot_sync(u64::MAX, some_predicate);
 /// if some_predicate {
 ///     // Every lane in `mask` must reach this call.
 ///     warp::sync_mask(mask);
@@ -170,7 +172,7 @@ include!("generated/warp_sreg.rs");
 /// }
 /// ```
 #[inline(never)]
-pub fn sync_mask(mask: u32) {
+pub fn sync_mask(mask: crate::WaveMask) {
     let _ = mask;
     unreachable!("sync_mask called outside CUDA kernel context")
 }
@@ -200,34 +202,36 @@ pub fn sync_mask(mask: u32) {
 /// }
 /// ```
 #[inline(never)]
-pub fn active_mask() -> u32 {
+pub fn active_mask() -> crate::WaveMask {
     unreachable!("active_mask called outside CUDA kernel context")
 }
 
 /// Get the warp ID within the current block.
 ///
-/// Computes: `threadIdx.x / 32`
+/// Computes: `threadIdx.x / WAVE_SIZE`
 ///
 /// This is a derived value, not a hardware register.
-/// Only valid for 1D thread blocks. In a 2D or 3D block hardware warps are
+/// Only valid for 1D thread blocks. In a 2D or 3D block hardware waves are
 /// formed from consecutive block-linear thread ids, so use
-/// `cooperative_groups::this_thread_block().thread_rank() / 32` there. That
-/// is the block-linear warp id [`TmemGuard`](crate::tcgen05::TmemGuard) uses.
+/// `cooperative_groups::this_thread_block().thread_rank() / WAVE_SIZE` there.
+/// That is the block-linear wave id
+/// [`TmemGuard`](crate::tcgen05::TmemGuard) uses.
 #[inline(always)]
 pub fn warp_id() -> u32 {
-    crate::thread::threadIdx_x() / 32
+    crate::thread::threadIdx_x() / crate::WAVE_SIZE
 }
 
-/// Warp index of one thread inside its block, in linear thread order.
+/// Wave index of one thread inside its block, in linear thread order.
 ///
-/// This is `linear_tid / 32`, with `linear_tid` from
+/// This is `linear_tid / WAVE_SIZE`, with `linear_tid` from
 /// [`crate::thread::block_linear_thread_id`]: `x` fastest, then `y`, then `z`.
 ///
-/// For a 1D block this equals `thread_idx_x / 32`, which is what [`warp_id`]
-/// returns. For a 2D or 3D block it names the single group of 32 consecutive
-/// linear thread ids, not every thread that shares the same `threadIdx.x`.
+/// For a 1D block this equals `thread_idx_x / WAVE_SIZE`, which is what
+/// [`warp_id`] returns. For a 2D or 3D block it names the single group of
+/// `WAVE_SIZE` consecutive linear thread ids, not every thread that shares the
+/// same `threadIdx.x`.
 ///
-/// [`warp_id`] stays x-only. Callers that must pick one warp of the block
+/// [`warp_id`] stays x-only. Callers that must pick one wave of the block
 /// (tensor-memory alloc and dealloc, the cooperative-groups block reductions)
 /// use this function instead.
 #[must_use]
@@ -245,7 +249,7 @@ pub(crate) const fn block_linear_warp_id(
         thread_idx_z,
         block_dim_x,
         block_dim_y,
-    ) / 32
+    ) / crate::WAVE_SIZE
 }
 
 /// Block-linear warp id of the calling thread.
@@ -294,7 +298,7 @@ pub(crate) fn block_linear_warp_id_here() -> u32 {
 /// - `var`: the value to share (each lane provides its own)
 /// - `src_lane`: the lane ID (0-31) to read from
 #[inline(never)]
-pub fn shuffle_sync(mask: u32, var: u32, src_lane: u32) -> u32 {
+pub fn shuffle_sync(mask: crate::WaveMask, var: u32, src_lane: u32) -> u32 {
     let _ = (mask, var, src_lane);
     unreachable!("shuffle_sync called outside CUDA kernel context")
 }
@@ -303,7 +307,7 @@ pub fn shuffle_sync(mask: u32, var: u32, src_lane: u32) -> u32 {
 ///
 /// PTX `shfl.sync.bfly.b32`. The full-warp shorthand is [`shuffle_xor`].
 #[inline(never)]
-pub fn shuffle_xor_sync(mask: u32, var: u32, lane_mask: u32) -> u32 {
+pub fn shuffle_xor_sync(mask: crate::WaveMask, var: u32, lane_mask: u32) -> u32 {
     let _ = (mask, var, lane_mask);
     unreachable!("shuffle_xor_sync called outside CUDA kernel context")
 }
@@ -312,7 +316,7 @@ pub fn shuffle_xor_sync(mask: u32, var: u32, lane_mask: u32) -> u32 {
 ///
 /// PTX `shfl.sync.down.b32`. The full-warp shorthand is [`shuffle_down`].
 #[inline(never)]
-pub fn shuffle_down_sync(mask: u32, var: u32, delta: u32) -> u32 {
+pub fn shuffle_down_sync(mask: crate::WaveMask, var: u32, delta: u32) -> u32 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_down_sync called outside CUDA kernel context")
 }
@@ -321,7 +325,7 @@ pub fn shuffle_down_sync(mask: u32, var: u32, delta: u32) -> u32 {
 ///
 /// PTX `shfl.sync.up.b32`. The full-warp shorthand is [`shuffle_up`].
 #[inline(never)]
-pub fn shuffle_up_sync(mask: u32, var: u32, delta: u32) -> u32 {
+pub fn shuffle_up_sync(mask: crate::WaveMask, var: u32, delta: u32) -> u32 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_up_sync called outside CUDA kernel context")
 }
@@ -341,7 +345,7 @@ pub fn shuffle_up_sync(mask: u32, var: u32, delta: u32) -> u32 {
 /// ```
 #[inline(always)]
 pub fn shuffle(var: u32, src_lane: u32) -> u32 {
-    shuffle_sync(u32::MAX, var, src_lane)
+    shuffle_sync(crate::WaveMask::MAX, var, src_lane)
 }
 
 /// Shuffle XOR: butterfly exchange across the full warp.
@@ -360,7 +364,7 @@ pub fn shuffle(var: u32, src_lane: u32) -> u32 {
 /// ```
 #[inline(always)]
 pub fn shuffle_xor(var: u32, lane_mask: u32) -> u32 {
-    shuffle_xor_sync(u32::MAX, var, lane_mask)
+    shuffle_xor_sync(crate::WaveMask::MAX, var, lane_mask)
 }
 
 /// Shuffle down: read from `(lane_id + delta)` across the full warp.
@@ -368,7 +372,7 @@ pub fn shuffle_xor(var: u32, lane_mask: u32) -> u32 {
 /// Equivalent to [`shuffle_down_sync`]`(u32::MAX, var, delta)`.
 #[inline(always)]
 pub fn shuffle_down(var: u32, delta: u32) -> u32 {
-    shuffle_down_sync(u32::MAX, var, delta)
+    shuffle_down_sync(crate::WaveMask::MAX, var, delta)
 }
 
 /// Shuffle up: read from `(lane_id - delta)` across the full warp.
@@ -376,7 +380,7 @@ pub fn shuffle_down(var: u32, delta: u32) -> u32 {
 /// Equivalent to [`shuffle_up_sync`]`(u32::MAX, var, delta)`.
 #[inline(always)]
 pub fn shuffle_up(var: u32, delta: u32) -> u32 {
-    shuffle_up_sync(u32::MAX, var, delta)
+    shuffle_up_sync(crate::WaveMask::MAX, var, delta)
 }
 
 // =============================================================================
@@ -385,28 +389,28 @@ pub fn shuffle_up(var: u32, delta: u32) -> u32 {
 
 /// Shuffle (masked) f32: float variant of [`shuffle_sync`].
 #[inline(never)]
-pub fn shuffle_f32_sync(mask: u32, var: f32, src_lane: u32) -> f32 {
+pub fn shuffle_f32_sync(mask: crate::WaveMask, var: f32, src_lane: u32) -> f32 {
     let _ = (mask, var, src_lane);
     unreachable!("shuffle_f32_sync called outside CUDA kernel context")
 }
 
 /// Shuffle XOR (masked) f32: float variant of [`shuffle_xor_sync`].
 #[inline(never)]
-pub fn shuffle_xor_f32_sync(mask: u32, var: f32, lane_mask: u32) -> f32 {
+pub fn shuffle_xor_f32_sync(mask: crate::WaveMask, var: f32, lane_mask: u32) -> f32 {
     let _ = (mask, var, lane_mask);
     unreachable!("shuffle_xor_f32_sync called outside CUDA kernel context")
 }
 
 /// Shuffle down (masked) f32: float variant of [`shuffle_down_sync`].
 #[inline(never)]
-pub fn shuffle_down_f32_sync(mask: u32, var: f32, delta: u32) -> f32 {
+pub fn shuffle_down_f32_sync(mask: crate::WaveMask, var: f32, delta: u32) -> f32 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_down_f32_sync called outside CUDA kernel context")
 }
 
 /// Shuffle up (masked) f32: float variant of [`shuffle_up_sync`].
 #[inline(never)]
-pub fn shuffle_up_f32_sync(mask: u32, var: f32, delta: u32) -> f32 {
+pub fn shuffle_up_f32_sync(mask: crate::WaveMask, var: f32, delta: u32) -> f32 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_up_f32_sync called outside CUDA kernel context")
 }
@@ -414,25 +418,25 @@ pub fn shuffle_up_f32_sync(mask: u32, var: f32, delta: u32) -> f32 {
 /// Shuffle f32 (full-warp): equivalent to [`shuffle_f32_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_f32(var: f32, src_lane: u32) -> f32 {
-    shuffle_f32_sync(u32::MAX, var, src_lane)
+    shuffle_f32_sync(crate::WaveMask::MAX, var, src_lane)
 }
 
 /// Shuffle XOR f32 (full-warp): equivalent to [`shuffle_xor_f32_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_xor_f32(var: f32, lane_mask: u32) -> f32 {
-    shuffle_xor_f32_sync(u32::MAX, var, lane_mask)
+    shuffle_xor_f32_sync(crate::WaveMask::MAX, var, lane_mask)
 }
 
 /// Shuffle down f32 (full-warp): equivalent to [`shuffle_down_f32_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_down_f32(var: f32, delta: u32) -> f32 {
-    shuffle_down_f32_sync(u32::MAX, var, delta)
+    shuffle_down_f32_sync(crate::WaveMask::MAX, var, delta)
 }
 
 /// Shuffle up f32 (full-warp): equivalent to [`shuffle_up_f32_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_up_f32(var: f32, delta: u32) -> f32 {
-    shuffle_up_f32_sync(u32::MAX, var, delta)
+    shuffle_up_f32_sync(crate::WaveMask::MAX, var, delta)
 }
 
 // =============================================================================
@@ -473,7 +477,7 @@ pub fn shuffle_up_f32(var: f32, delta: u32) -> f32 {
 /// On `sm_6x` and earlier, all named lanes must execute in convergence, and no
 /// lane outside `mask` may be active.
 #[inline(never)]
-pub fn shuffle_u64_sync(mask: u32, var: u64, src_lane: u32) -> u64 {
+pub fn shuffle_u64_sync(mask: crate::WaveMask, var: u64, src_lane: u32) -> u64 {
     let _ = (mask, var, src_lane);
     unreachable!("shuffle_u64_sync called outside CUDA kernel context")
 }
@@ -486,7 +490,7 @@ pub fn shuffle_u64_sync(mask: u32, var: u64, src_lane: u32) -> u64 {
 /// The participation and source requirements are the same as
 /// [`shuffle_u64_sync`].
 #[inline(never)]
-pub fn shuffle_xor_u64_sync(mask: u32, var: u64, lane_mask: u32) -> u64 {
+pub fn shuffle_xor_u64_sync(mask: crate::WaveMask, var: u64, lane_mask: u32) -> u64 {
     let _ = (mask, var, lane_mask);
     unreachable!("shuffle_xor_u64_sync called outside CUDA kernel context")
 }
@@ -499,7 +503,7 @@ pub fn shuffle_xor_u64_sync(mask: u32, var: u64, lane_mask: u32) -> u64 {
 /// The participation and source requirements are the same as
 /// [`shuffle_u64_sync`].
 #[inline(never)]
-pub fn shuffle_down_u64_sync(mask: u32, var: u64, delta: u32) -> u64 {
+pub fn shuffle_down_u64_sync(mask: crate::WaveMask, var: u64, delta: u32) -> u64 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_down_u64_sync called outside CUDA kernel context")
 }
@@ -512,7 +516,7 @@ pub fn shuffle_down_u64_sync(mask: u32, var: u64, delta: u32) -> u64 {
 /// The participation and source requirements are the same as
 /// [`shuffle_u64_sync`].
 #[inline(never)]
-pub fn shuffle_up_u64_sync(mask: u32, var: u64, delta: u32) -> u64 {
+pub fn shuffle_up_u64_sync(mask: crate::WaveMask, var: u64, delta: u32) -> u64 {
     let _ = (mask, var, delta);
     unreachable!("shuffle_up_u64_sync called outside CUDA kernel context")
 }
@@ -522,7 +526,7 @@ pub fn shuffle_up_u64_sync(mask: u32, var: u64, delta: u32) -> u64 {
 /// in range by PTX must be active.
 #[inline(always)]
 pub fn shuffle_u64(var: u64, src_lane: u32) -> u64 {
-    shuffle_u64_sync(u32::MAX, var, src_lane)
+    shuffle_u64_sync(crate::WaveMask::MAX, var, src_lane)
 }
 
 /// Shuffle XOR u64 (full-warp): equivalent to [`shuffle_xor_u64_sync`]`(u32::MAX, ...)`.
@@ -530,7 +534,7 @@ pub fn shuffle_u64(var: u64, src_lane: u32) -> u64 {
 /// [`shuffle_u64_sync`].
 #[inline(always)]
 pub fn shuffle_xor_u64(var: u64, lane_mask: u32) -> u64 {
-    shuffle_xor_u64_sync(u32::MAX, var, lane_mask)
+    shuffle_xor_u64_sync(crate::WaveMask::MAX, var, lane_mask)
 }
 
 /// Shuffle down u64 (full-warp): equivalent to [`shuffle_down_u64_sync`]`(u32::MAX, ...)`.
@@ -538,7 +542,7 @@ pub fn shuffle_xor_u64(var: u64, lane_mask: u32) -> u64 {
 /// [`shuffle_u64_sync`].
 #[inline(always)]
 pub fn shuffle_down_u64(var: u64, delta: u32) -> u64 {
-    shuffle_down_u64_sync(u32::MAX, var, delta)
+    shuffle_down_u64_sync(crate::WaveMask::MAX, var, delta)
 }
 
 /// Shuffle up u64 (full-warp): equivalent to [`shuffle_up_u64_sync`]`(u32::MAX, ...)`.
@@ -546,7 +550,7 @@ pub fn shuffle_down_u64(var: u64, delta: u32) -> u64 {
 /// [`shuffle_u64_sync`].
 #[inline(always)]
 pub fn shuffle_up_u64(var: u64, delta: u32) -> u64 {
-    shuffle_up_u64_sync(u32::MAX, var, delta)
+    shuffle_up_u64_sync(crate::WaveMask::MAX, var, delta)
 }
 
 /// Shuffle (masked) f64: float variant of [`shuffle_u64_sync`].
@@ -554,50 +558,50 @@ pub fn shuffle_up_u64(var: u64, delta: u32) -> u64 {
 /// Bitcasts through `u64` (`f64::to_bits` / `f64::from_bits`), so it moves the
 /// exact bit pattern — NaN payloads are preserved.
 #[inline(always)]
-pub fn shuffle_f64_sync(mask: u32, var: f64, src_lane: u32) -> f64 {
+pub fn shuffle_f64_sync(mask: crate::WaveMask, var: f64, src_lane: u32) -> f64 {
     f64::from_bits(shuffle_u64_sync(mask, var.to_bits(), src_lane))
 }
 
 /// Shuffle XOR (masked) f64: float variant of [`shuffle_xor_u64_sync`].
 #[inline(always)]
-pub fn shuffle_xor_f64_sync(mask: u32, var: f64, lane_mask: u32) -> f64 {
+pub fn shuffle_xor_f64_sync(mask: crate::WaveMask, var: f64, lane_mask: u32) -> f64 {
     f64::from_bits(shuffle_xor_u64_sync(mask, var.to_bits(), lane_mask))
 }
 
 /// Shuffle down (masked) f64: float variant of [`shuffle_down_u64_sync`].
 #[inline(always)]
-pub fn shuffle_down_f64_sync(mask: u32, var: f64, delta: u32) -> f64 {
+pub fn shuffle_down_f64_sync(mask: crate::WaveMask, var: f64, delta: u32) -> f64 {
     f64::from_bits(shuffle_down_u64_sync(mask, var.to_bits(), delta))
 }
 
 /// Shuffle up (masked) f64: float variant of [`shuffle_up_u64_sync`].
 #[inline(always)]
-pub fn shuffle_up_f64_sync(mask: u32, var: f64, delta: u32) -> f64 {
+pub fn shuffle_up_f64_sync(mask: crate::WaveMask, var: f64, delta: u32) -> f64 {
     f64::from_bits(shuffle_up_u64_sync(mask, var.to_bits(), delta))
 }
 
 /// Shuffle f64 (full-warp): equivalent to [`shuffle_f64_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_f64(var: f64, src_lane: u32) -> f64 {
-    shuffle_f64_sync(u32::MAX, var, src_lane)
+    shuffle_f64_sync(crate::WaveMask::MAX, var, src_lane)
 }
 
 /// Shuffle XOR f64 (full-warp): equivalent to [`shuffle_xor_f64_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_xor_f64(var: f64, lane_mask: u32) -> f64 {
-    shuffle_xor_f64_sync(u32::MAX, var, lane_mask)
+    shuffle_xor_f64_sync(crate::WaveMask::MAX, var, lane_mask)
 }
 
 /// Shuffle down f64 (full-warp): equivalent to [`shuffle_down_f64_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_down_f64(var: f64, delta: u32) -> f64 {
-    shuffle_down_f64_sync(u32::MAX, var, delta)
+    shuffle_down_f64_sync(crate::WaveMask::MAX, var, delta)
 }
 
 /// Shuffle up f64 (full-warp): equivalent to [`shuffle_up_f64_sync`]`(u32::MAX, ...)`.
 #[inline(always)]
 pub fn shuffle_up_f64(var: f64, delta: u32) -> f64 {
-    shuffle_up_f64_sync(u32::MAX, var, delta)
+    shuffle_up_f64_sync(crate::WaveMask::MAX, var, delta)
 }
 
 // =============================================================================
@@ -608,8 +612,7 @@ pub fn shuffle_up_f64(var: f64, delta: u32) -> f64 {
 ///
 /// PTX `vote.sync.all`. The full-warp shorthand is [`all`].
 #[inline(never)]
-pub fn all_sync(mask: u32, predicate: bool) -> bool {
-    // Recognized through the generated intrinsic catalog.
+pub fn all_sync(mask: crate::WaveMask, predicate: bool) -> bool {
     let _ = (mask, predicate);
     unreachable!("all_sync called outside CUDA kernel context")
 }
@@ -618,8 +621,7 @@ pub fn all_sync(mask: u32, predicate: bool) -> bool {
 ///
 /// PTX `vote.sync.any`. The full-warp shorthand is [`any`].
 #[inline(never)]
-pub fn any_sync(mask: u32, predicate: bool) -> bool {
-    // Recognized through the generated intrinsic catalog.
+pub fn any_sync(mask: crate::WaveMask, predicate: bool) -> bool {
     let _ = (mask, predicate);
     unreachable!("any_sync called outside CUDA kernel context")
 }
@@ -630,8 +632,7 @@ pub fn any_sync(mask: u32, predicate: bool) -> bool {
 /// and its predicate is true; all other bits are 0. The full-warp shorthand
 /// is [`ballot`].
 #[inline(never)]
-pub fn ballot_sync(mask: u32, predicate: bool) -> u32 {
-    // Recognized through the generated intrinsic catalog.
+pub fn ballot_sync(mask: crate::WaveMask, predicate: bool) -> crate::WaveMask {
     let _ = (mask, predicate);
     unreachable!("ballot_sync called outside CUDA kernel context")
 }
@@ -648,7 +649,7 @@ pub fn ballot_sync(mask: u32, predicate: bool) -> u32 {
 /// ```
 #[inline(always)]
 pub fn all(predicate: bool) -> bool {
-    all_sync(u32::MAX, predicate)
+    all_sync(crate::WaveMask::MAX, predicate)
 }
 
 /// Warp vote: returns true if ANY active thread has predicate true.
@@ -662,7 +663,7 @@ pub fn all(predicate: bool) -> bool {
 /// ```
 #[inline(always)]
 pub fn any(predicate: bool) -> bool {
-    any_sync(u32::MAX, predicate)
+    any_sync(crate::WaveMask::MAX, predicate)
 }
 
 /// Warp ballot: 32-bit mask where bit `i` indicates lane `i`'s predicate.
@@ -679,8 +680,8 @@ pub fn any(predicate: bool) -> bool {
 /// let first_positive_lane = mask.trailing_zeros();
 /// ```
 #[inline(always)]
-pub fn ballot(predicate: bool) -> u32 {
-    ballot_sync(u32::MAX, predicate)
+pub fn ballot(predicate: bool) -> crate::WaveMask {
+    ballot_sync(crate::WaveMask::MAX, predicate)
 }
 
 /// Count threads with predicate true (population count of ballot).
@@ -735,14 +736,14 @@ pub fn __target_has_integer_redux_sync() -> bool {
 ///
 /// ```rust,ignore
 /// // Find the lowest lane in my warp that has my key (bulk-insert leader).
-/// let same_key_lanes = warp::match_any_sync(u32::MAX, key);
+/// let same_key_lanes = warp::match_any_sync(u64::MAX, key);
 /// let leader_lane = same_key_lanes.trailing_zeros();
 /// if warp::lane_id() == leader_lane {
 ///     // I'm the leader for this key — do the atomic insert.
 /// }
 /// ```
 #[inline(never)]
-pub fn match_any_sync(mask: u32, value: u32) -> u32 {
+pub fn match_any_sync(mask: WaveMask, value: u32) -> WaveMask {
     let _ = (mask, value);
     unreachable!("match_any_sync called outside CUDA kernel context")
 }
@@ -751,7 +752,7 @@ pub fn match_any_sync(mask: u32, value: u32) -> u32 {
 ///
 /// PTX `match.any.sync.b64`. Lowered to `@llvm.nvvm.match.any.sync.i64`.
 #[inline(never)]
-pub fn match_any_i64_sync(mask: u32, value: u64) -> u32 {
+pub fn match_any_i64_sync(mask: WaveMask, value: u64) -> WaveMask {
     let _ = (mask, value);
     unreachable!("match_any_i64_sync called outside CUDA kernel context")
 }
@@ -768,12 +769,12 @@ pub fn match_any_i64_sync(mask: u32, value: u64) -> u32 {
 /// # Example
 ///
 /// ```rust,ignore
-/// if warp::match_all_sync(u32::MAX, my_value) != 0 {
+/// if warp::match_all_sync(u64::MAX, my_value) != 0 {
 ///     // Every lane in the warp had the same value.
 /// }
 /// ```
 #[inline(never)]
-pub fn match_all_sync(mask: u32, value: u32) -> u32 {
+pub fn match_all_sync(mask: WaveMask, value: u32) -> WaveMask {
     let _ = (mask, value);
     unreachable!("match_all_sync called outside CUDA kernel context")
 }
@@ -782,7 +783,7 @@ pub fn match_all_sync(mask: u32, value: u32) -> u32 {
 ///
 /// PTX `match.all.sync.b64`. Lowered to `@llvm.nvvm.match.all.sync.i64p`.
 #[inline(never)]
-pub fn match_all_i64_sync(mask: u32, value: u64) -> u32 {
+pub fn match_all_i64_sync(mask: WaveMask, value: u64) -> WaveMask {
     let _ = (mask, value);
     unreachable!("match_all_i64_sync called outside CUDA kernel context")
 }
@@ -808,7 +809,7 @@ pub fn match_all_i64_sync(mask: u32, value: u64) -> u32 {
 /// behavior undefined. This runtime contract is distinct from LLVM's
 /// `convergent` attribute, which constrains compiler motion and duplication.
 #[inline(never)]
-pub fn redux_sync_add(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_add(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_add called outside CUDA kernel context")
 }
@@ -830,7 +831,7 @@ pub fn redux_sync_add(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.umin` → PTX `redux.sync.min.u32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_u32(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_min_u32(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_u32 called outside CUDA kernel context")
 }
@@ -840,7 +841,7 @@ pub fn redux_sync_min_u32(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.min` → PTX `redux.sync.min.s32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_i32(mask: u32, value: i32) -> i32 {
+pub fn redux_sync_min_i32(mask: WaveMask, value: i32) -> i32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_i32 called outside CUDA kernel context")
 }
@@ -850,7 +851,7 @@ pub fn redux_sync_min_i32(mask: u32, value: i32) -> i32 {
 /// Lowered to `@llvm.nvvm.redux.sync.umax` → PTX `redux.sync.max.u32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_u32(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_max_u32(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_u32 called outside CUDA kernel context")
 }
@@ -860,7 +861,7 @@ pub fn redux_sync_max_u32(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.max` → PTX `redux.sync.max.s32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_i32(mask: u32, value: i32) -> i32 {
+pub fn redux_sync_max_i32(mask: WaveMask, value: i32) -> i32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_i32 called outside CUDA kernel context")
 }
@@ -870,7 +871,7 @@ pub fn redux_sync_max_i32(mask: u32, value: i32) -> i32 {
 /// Lowered to `@llvm.nvvm.redux.sync.and` → PTX `redux.sync.and.b32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_and(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_and(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_and called outside CUDA kernel context")
 }
@@ -880,7 +881,7 @@ pub fn redux_sync_and(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.or` → PTX `redux.sync.or.b32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_or(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_or(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_or called outside CUDA kernel context")
 }
@@ -890,7 +891,7 @@ pub fn redux_sync_or(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.xor` → PTX `redux.sync.xor.b32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_xor(mask: u32, value: u32) -> u32 {
+pub fn redux_sync_xor(mask: WaveMask, value: u32) -> u32 {
     let _ = (mask, value);
     unreachable!("redux_sync_xor called outside CUDA kernel context")
 }
@@ -907,7 +908,7 @@ pub fn redux_sync_xor(mask: u32, value: u32) -> u32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmin` → PTX `redux.sync.min.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_min_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_f32 called outside CUDA kernel context")
 }
@@ -917,7 +918,7 @@ pub fn redux_sync_min_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmin.NaN` → PTX `redux.sync.min.NaN.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_nan_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_min_nan_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_nan_f32 called outside CUDA kernel context")
 }
@@ -927,7 +928,7 @@ pub fn redux_sync_min_nan_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmin.abs` → PTX `redux.sync.min.abs.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_abs_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_min_abs_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_abs_f32 called outside CUDA kernel context")
 }
@@ -937,7 +938,7 @@ pub fn redux_sync_min_abs_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmin.abs.NaN` → PTX `redux.sync.min.abs.NaN.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_min_abs_nan_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_min_abs_nan_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_min_abs_nan_f32 called outside CUDA kernel context")
 }
@@ -947,7 +948,7 @@ pub fn redux_sync_min_abs_nan_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmax` → PTX `redux.sync.max.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_max_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_f32 called outside CUDA kernel context")
 }
@@ -957,7 +958,7 @@ pub fn redux_sync_max_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmax.NaN` → PTX `redux.sync.max.NaN.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_nan_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_max_nan_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_nan_f32 called outside CUDA kernel context")
 }
@@ -967,7 +968,7 @@ pub fn redux_sync_max_nan_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmax.abs` → PTX `redux.sync.max.abs.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_abs_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_max_abs_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_abs_f32 called outside CUDA kernel context")
 }
@@ -977,7 +978,7 @@ pub fn redux_sync_max_abs_f32(mask: u32, value: f32) -> f32 {
 /// Lowered to `@llvm.nvvm.redux.sync.fmax.abs.NaN` → PTX `redux.sync.max.abs.NaN.f32`.
 /// Convergent; see [`redux_sync_add`] for the participation contract.
 #[inline(never)]
-pub fn redux_sync_max_abs_nan_f32(mask: u32, value: f32) -> f32 {
+pub fn redux_sync_max_abs_nan_f32(mask: crate::WaveMask, value: f32) -> f32 {
     let _ = (mask, value);
     unreachable!("redux_sync_max_abs_nan_f32 called outside CUDA kernel context")
 }
@@ -1022,17 +1023,17 @@ pub fn redux_sync_max_abs_nan_f32(mask: u32, value: f32) -> f32 {
 ///
 /// ```rust,ignore
 /// // One lane per warp bumps a global counter and broadcasts the base index.
-/// let (leader, elected) = warp::elect_sync(u32::MAX);
+/// let (leader, elected) = warp::elect_sync(u64::MAX);
 /// let base = if elected {
 ///     atomic_add(global_counter, 32)   // only the leader writes
 /// } else {
 ///     0
 /// };
 /// // Share the leader's result with the rest of the warp.
-/// let base = warp::shuffle_sync(u32::MAX, base, leader);
+/// let base = warp::shuffle_sync(u64::MAX, base, leader);
 /// ```
 #[inline(never)]
-pub fn elect_sync(mask: u32) -> (u32, bool) {
+pub fn elect_sync(mask: crate::WaveMask) -> (u32, bool) {
     let _ = mask;
     unreachable!("elect_sync called outside CUDA kernel context")
 }
@@ -1045,14 +1046,16 @@ pub fn elect_sync(mask: u32) -> (u32, bool) {
 /// contract.
 ///
 /// # Example
+/// Convenience wrapper over [`elect_sync`] for the common "do this once per
+/// warp" pattern.
 ///
 /// ```rust,ignore
-/// if warp::is_elected_sync(u32::MAX) {
+/// if warp::is_elected_sync(u64::MAX) {
 ///     // Runs on exactly one lane of the warp.
 /// }
 /// ```
 #[inline(always)]
-pub fn is_elected_sync(mask: u32) -> bool {
+pub fn is_elected_sync(mask: crate::WaveMask) -> bool {
     elect_sync(mask).1
 }
 
@@ -1064,7 +1067,7 @@ pub fn is_elected_sync(mask: u32) -> bool {
 // `shuffle_xor_f32` with a full-warp mask (0xFFFF_FFFF) to reduce a
 // value across all 32 lanes, producing the result in every lane.
 
-/// Reduce-sum a scalar f32 across all 32 lanes using butterfly shuffles.
+/// Reduce-sum a scalar f32 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the sum of all input values.
 ///
@@ -1086,15 +1089,16 @@ pub fn is_elected_sync(mask: u32) -> bool {
 #[must_use]
 #[inline(always)]
 pub fn reduce_sum_f32(mut val: f32) -> f32 {
-    val = val + shuffle_xor_f32(val, 16);
-    val = val + shuffle_xor_f32(val, 8);
-    val = val + shuffle_xor_f32(val, 4);
-    val = val + shuffle_xor_f32(val, 2);
-    val = val + shuffle_xor_f32(val, 1);
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = val + shuffle_xor_f32(val, mask);
+        mask >>= 1;
+    }
+
     val
 }
 
-/// Reduce-max a scalar f32 across all 32 lanes using butterfly shuffles.
+/// Reduce-max a scalar f32 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the maximum of all input values.
 ///
@@ -1117,15 +1121,16 @@ pub fn reduce_sum_f32(mut val: f32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_max_f32(mut val: f32) -> f32 {
-    val = f32::max(val, shuffle_xor_f32(val, 16));
-    val = f32::max(val, shuffle_xor_f32(val, 8));
-    val = f32::max(val, shuffle_xor_f32(val, 4));
-    val = f32::max(val, shuffle_xor_f32(val, 2));
-    val = f32::max(val, shuffle_xor_f32(val, 1));
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = f32::max(val, shuffle_xor_f32(val, mask));
+        mask >>= 1;
+    }
+
     val
 }
 
-/// Reduce-min a scalar f32 across all 32 lanes using butterfly shuffles.
+/// Reduce-min a scalar f32 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the minimum of all input values.
 ///
@@ -1148,11 +1153,12 @@ pub fn reduce_max_f32(mut val: f32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_min_f32(mut val: f32) -> f32 {
-    val = f32::min(val, shuffle_xor_f32(val, 16));
-    val = f32::min(val, shuffle_xor_f32(val, 8));
-    val = f32::min(val, shuffle_xor_f32(val, 4));
-    val = f32::min(val, shuffle_xor_f32(val, 2));
-    val = f32::min(val, shuffle_xor_f32(val, 1));
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = f32::min(val, shuffle_xor_f32(val, mask));
+        mask >>= 1;
+    }
+
     val
 }
 
@@ -1164,7 +1170,7 @@ pub fn reduce_min_f32(mut val: f32) -> f32 {
 // `shuffle_xor_f64` with a full-warp mask (0xFFFF_FFFF) to reduce a
 // value across all 32 lanes, producing the result in every lane.
 
-/// Reduce-sum a scalar f64 across all 32 lanes using butterfly shuffles.
+/// Reduce-sum a scalar f64 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the sum of all input values.
 ///
@@ -1186,15 +1192,16 @@ pub fn reduce_min_f32(mut val: f32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_sum_f64(mut val: f64) -> f64 {
-    val = val + shuffle_xor_f64(val, 16);
-    val = val + shuffle_xor_f64(val, 8);
-    val = val + shuffle_xor_f64(val, 4);
-    val = val + shuffle_xor_f64(val, 2);
-    val = val + shuffle_xor_f64(val, 1);
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = val + shuffle_xor_f64(val, mask);
+        mask >>= 1;
+    }
+
     val
 }
 
-/// Reduce-max a scalar f64 across all 32 lanes using butterfly shuffles.
+/// Reduce-max a scalar f64 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the maximum of all input values.
 ///
@@ -1217,15 +1224,16 @@ pub fn reduce_sum_f64(mut val: f64) -> f64 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_max_f64(mut val: f64) -> f64 {
-    val = f64::max(val, shuffle_xor_f64(val, 16));
-    val = f64::max(val, shuffle_xor_f64(val, 8));
-    val = f64::max(val, shuffle_xor_f64(val, 4));
-    val = f64::max(val, shuffle_xor_f64(val, 2));
-    val = f64::max(val, shuffle_xor_f64(val, 1));
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = f64::max(val, shuffle_xor_f64(val, mask));
+        mask >>= 1;
+    }
+
     val
 }
 
-/// Reduce-min a scalar f64 across all 32 lanes using butterfly shuffles.
+/// Reduce-min a scalar f64 across all lanes in the hardware wave using butterfly shuffles.
 ///
 /// After this call, every lane holds the minimum of all input values.
 ///
@@ -1248,11 +1256,12 @@ pub fn reduce_max_f64(mut val: f64) -> f64 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_min_f64(mut val: f64) -> f64 {
-    val = f64::min(val, shuffle_xor_f64(val, 16));
-    val = f64::min(val, shuffle_xor_f64(val, 8));
-    val = f64::min(val, shuffle_xor_f64(val, 4));
-    val = f64::min(val, shuffle_xor_f64(val, 2));
-    val = f64::min(val, shuffle_xor_f64(val, 1));
+    let mut mask = crate::WAVE_SIZE / 2;
+    while mask >= 1 {
+        val = f64::min(val, shuffle_xor_f64(val, mask));
+        mask >>= 1;
+    }
+
     val
 }
 
@@ -1269,27 +1278,28 @@ pub fn reduce_min_f64(mut val: f64) -> f64 {
 //
 // The forms below take the number of live lanes and reduce over exactly those.
 
-/// Member mask naming the low `live_lanes` lanes of a warp.
+/// Member mask naming the low `live_lanes` lanes of a wave.
 ///
-/// Saturates at the full warp, and gives the empty mask for zero, which the
+/// Saturates at the full wave, and gives the empty mask for zero, which the
 /// reductions never pass because they clamp to at least one lane.
 #[must_use]
 #[inline(always)]
-const fn live_lane_mask(live_lanes: u32) -> u32 {
-    if live_lanes >= 32 {
-        u32::MAX
+const fn live_lane_mask(live_lanes: u32) -> crate::WaveMask {
+    if live_lanes >= crate::WAVE_SIZE {
+        crate::WaveMask::MAX
     } else if live_lanes == 0 {
         0
     } else {
-        (1u32 << live_lanes) - 1
+        ((1 as crate::WaveMask) << live_lanes) - 1
     }
 }
 
-/// Live lanes of the calling thread's warp, for a one-dimensional block.
+/// Live lanes of the calling thread's wave, for a one-dimensional block.
 ///
-/// Reads the block width and the calling thread's position in it, so warps
-/// below the last report 32 and the last reports the remainder. The value is
-/// uniform across each warp, which is what the reductions below require.
+/// Reads the block width and the calling thread's position in it, so waves
+/// below the last report `WAVE_SIZE` and the last reports the remainder. The
+/// value is uniform across each wave, which is what the reductions below
+/// require.
 ///
 /// # Block shape
 ///
@@ -1299,8 +1309,9 @@ const fn live_lane_mask(live_lanes: u32) -> u32 {
 #[must_use]
 #[inline(always)]
 pub fn live_lanes_1d() -> u32 {
-    let launched = crate::thread::blockDim_x() - (crate::thread::threadIdx_x() / 32) * 32;
-    if launched > 32 { 32 } else { launched }
+    let wave = crate::WAVE_SIZE;
+    let launched = crate::thread::blockDim_x() - (crate::thread::threadIdx_x() / wave) * wave;
+    if launched > wave { wave } else { launched }
 }
 
 /// Sum `val` across the live lanes of the calling warp.
@@ -1312,11 +1323,11 @@ pub fn live_lanes_1d() -> u32 {
 ///
 /// # Participation
 ///
-/// `live_lanes` must be uniform across the warp and must name the lanes that
+/// `live_lanes` must be uniform across the wave and must name the lanes that
 /// were launched and are converged: lanes `0 .. live_lanes` participate and no
-/// lane above that exists. The count is clamped to `1 ..= 32`. Passing more
-/// lanes than were launched reintroduces the very shuffle from an inactive
-/// lane this exists to avoid.
+/// lane above that exists. The count is clamped to `1 ..= WAVE_SIZE`. Passing
+/// more lanes than were launched reintroduces the very shuffle from an
+/// inactive lane this exists to avoid.
 ///
 /// # Method
 ///
@@ -1335,13 +1346,15 @@ pub fn live_lanes_1d() -> u32 {
 /// # Example
 ///
 /// ```rust,ignore
-/// // A 48-thread block: warp 0 has 32 live lanes, warp 1 has 16.
+/// // A 48-thread block on a 32-lane target: wave 0 has 32 live lanes,
+/// // wave 1 has 16. On MACA (64-lane waves) the same block is one partial
+/// // wave with 48 live lanes.
 /// let total = warp::reduce_sum_f32_partial(val, warp::live_lanes_1d());
 /// ```
 #[must_use]
 #[inline(always)]
 pub fn reduce_sum_f32_partial(val: f32, live_lanes: u32) -> f32 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1380,7 +1393,7 @@ pub fn reduce_sum_f32_partial(val: f32, live_lanes: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_max_f32_partial(val: f32, live_lanes: u32) -> f32 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1419,7 +1432,7 @@ pub fn reduce_max_f32_partial(val: f32, live_lanes: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_min_f32_partial(val: f32, live_lanes: u32) -> f32 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1454,7 +1467,7 @@ pub fn reduce_min_f32_partial(val: f32, live_lanes: u32) -> f32 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_sum_f64_partial(val: f64, live_lanes: u32) -> f64 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1490,7 +1503,7 @@ pub fn reduce_sum_f64_partial(val: f64, live_lanes: u32) -> f64 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_max_f64_partial(val: f64, live_lanes: u32) -> f64 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1526,7 +1539,7 @@ pub fn reduce_max_f64_partial(val: f64, live_lanes: u32) -> f64 {
 #[must_use]
 #[inline(always)]
 pub fn reduce_min_f64_partial(val: f64, live_lanes: u32) -> f64 {
-    let live = live_lanes.clamp(1, 32);
+    let live = live_lanes.clamp(1, crate::WAVE_SIZE);
     let mask = live_lane_mask(live);
 
     if live.is_power_of_two() {
@@ -1561,7 +1574,7 @@ mod tests {
 
     #[test]
     fn legacy_64_bit_shuffle_signatures_stay_stable() {
-        let _: [fn(u32, u64, u32) -> u64; 4] = [
+        let _: [fn(u64, u64, u32) -> u64; 4] = [
             shuffle_u64_sync,
             shuffle_xor_u64_sync,
             shuffle_down_u64_sync,
@@ -1573,7 +1586,7 @@ mod tests {
             shuffle_down_u64,
             shuffle_up_u64,
         ];
-        let _: [fn(u32, f64, u32) -> f64; 4] = [
+        let _: [fn(u64, f64, u32) -> f64; 4] = [
             shuffle_f64_sync,
             shuffle_xor_f64_sync,
             shuffle_down_f64_sync,
@@ -1613,13 +1626,13 @@ mod tests {
         assert_eq!(live_lane_mask(1), 0b1);
         assert_eq!(live_lane_mask(16), 0xFFFF);
         assert_eq!(live_lane_mask(31), 0x7FFF_FFFF);
-        assert_eq!(live_lane_mask(32), u32::MAX);
+        assert_eq!(live_lane_mask(crate::WAVE_SIZE), crate::WaveMask::MAX);
         assert_eq!(
-            live_lane_mask(48),
-            u32::MAX,
-            "a count above the warp size saturates rather than shifting out"
+            live_lane_mask(crate::WAVE_SIZE + 1),
+            crate::WaveMask::MAX,
+            "a count above the wave size saturates rather than shifting out"
         );
-        for live in 1..=32u32 {
+        for live in 1..crate::WAVE_SIZE {
             assert_eq!(
                 live_lane_mask(live).count_ones(),
                 live,

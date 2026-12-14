@@ -28,6 +28,7 @@ pub fn codegen_run(
     device_features: Option<&str>,
     bin: Option<&str>,
     no_fmad: bool,
+    target_backend: Option<&str>,
     unchecked_indexing: bool,
     device_debug: DeviceDebug,
     materialize_cubin: bool,
@@ -40,6 +41,7 @@ pub fn codegen_run(
     };
 
     let interop = load_interop_config(&example_dir);
+    let target_backend = configured_target_backend_or_exit(ctx, target_backend);
 
     let output_format = format_label(emit_nvvm_ir);
     let target_arch = configured_arch(ctx, arch);
@@ -62,6 +64,7 @@ pub fn codegen_run(
         detect_run_target_arch(target_arch, emit_nvvm_ir || materialization.enabled());
 
     if let Some(interop) = interop.filter(|config| !config.device_crates.is_empty()) {
+        reject_unsupported_interop_target_backend(&target_backend);
         codegen_run_interop(
             ctx,
             example,
@@ -145,6 +148,13 @@ pub fn codegen_run(
         unchecked_indexing,
         device_debug,
     );
+    // Device crates (cuda-device) gate hardware-dependent constants such as
+    // WAVE_SIZE on this cfg; it must appear on every MACA device build.
+    let target_cfgs = if target_backend == "maca" {
+        vec!["cuda_oxide_target_maca".to_string()]
+    } else {
+        Vec::new()
+    };
     let fingerprint = standard_codegen_fingerprint(
         ctx,
         verbose,
@@ -154,17 +164,19 @@ pub fn codegen_run(
         emit_nvvm_ir,
         target_arch,
         detected_device_arch.as_deref(),
+        &target_backend,
         &materialization,
     );
     apply_codegen_configuration_or_exit(
         &mut cmd,
         ctx,
         CodegenProfilePolicy::ReleaseLike,
-        &[],
+        &target_cfgs,
         &fingerprint,
     );
     apply_output_mode(&mut cmd, emit_nvvm_ir, target_arch, &materialization);
     apply_device_arch_hint(&mut cmd, target_arch, detected_device_arch.as_deref());
+    apply_target_backend(&mut cmd, &target_backend);
 
     if let Some(bin) = bin {
         println!("Building and running {} (bin: {})...", example, bin);
@@ -209,11 +221,14 @@ pub fn codegen_sanitize(
     };
 
     let interop = load_interop_config(&example_dir);
+    let target_backend = configured_target_backend_or_exit(ctx, None);
+    reject_unsupported_sanitize_target_backend(&target_backend);
     let target_arch = configured_arch(ctx, arch);
     let materialization = prepare_materialization(ctx, materialize_cubin, arch, false);
     let detected_device_arch = detect_run_target_arch(target_arch, materialization.enabled());
 
     if let Some(interop) = interop.filter(|config| !config.device_crates.is_empty()) {
+        reject_unsupported_interop_target_backend(&target_backend);
         reject_interop_output_mode(false, &materialization);
         println!("=========================================");
         println!("RUSTC-CODEGEN-CUDA SANITIZE INTEROP: {}", example);
@@ -342,12 +357,14 @@ pub fn codegen_build(
     features: Option<&str>,
     device_features: Option<&str>,
     no_fmad: bool,
+    target_backend: Option<&str>,
     unchecked_indexing: bool,
     device_debug: DeviceDebug,
     debug_assertions: bool,
     materialize_cubin: bool,
 ) {
     let target_arch = configured_arch(ctx, arch);
+    let target_backend = configured_target_backend_or_exit(ctx, target_backend);
     let materialization = prepare_materialization(ctx, materialize_cubin, arch, emit_nvvm_ir);
     let example_dir = if ctx.is_workspace {
         resolve_example_dir(ctx, example)
@@ -358,6 +375,7 @@ pub fn codegen_build(
     if let Some(interop) =
         load_interop_config(&example_dir).filter(|config| !config.device_crates.is_empty())
     {
+        reject_unsupported_interop_target_backend(&target_backend);
         codegen_build_interop(
             ctx,
             example,
@@ -405,6 +423,13 @@ pub fn codegen_build(
         unchecked_indexing,
         device_debug,
     );
+    // Device crates (cuda-device) gate hardware-dependent constants such as
+    // WAVE_SIZE on this cfg; it must appear on every MACA device build.
+    let target_cfgs = if target_backend == "maca" {
+        vec!["cuda_oxide_target_maca".to_string()]
+    } else {
+        Vec::new()
+    };
     let fingerprint = standard_codegen_fingerprint(
         ctx,
         verbose,
@@ -414,16 +439,18 @@ pub fn codegen_build(
         emit_nvvm_ir,
         target_arch,
         None,
+        &target_backend,
         &materialization,
     );
     apply_codegen_configuration_or_exit(
         &mut cmd,
         ctx,
         CodegenProfilePolicy::release_like(debug_assertions),
-        &[],
+        &target_cfgs,
         &fingerprint,
     );
     apply_output_mode(&mut cmd, emit_nvvm_ir, target_arch, &materialization);
+    apply_target_backend(&mut cmd, &target_backend);
 
     println!("Building {}...", example);
     println!();
@@ -497,6 +524,7 @@ pub fn codegen_inspect_ptx(
         features,
         None,
         no_fmad,
+        None,
         unchecked_indexing,
         device_debug,
         false,

@@ -29,7 +29,10 @@ pub fn append_to_module(ctx: &Context, module_op_ptr: Ptr<Operation>, func_op_pt
 /// dialect auto-registers when the `Context` is created, so no explicit
 /// registration is needed here.
 // mir-importer pipeline plumbing; not part of the frontend contract.
+// Retained as the CUDA-default entry point; in-tree callers pass an explicit
+// backend through `lower_to_llvm_with_backend`.
 #[doc(hidden)]
+#[allow(dead_code)]
 pub fn lower_to_llvm(
     ctx: &mut Context,
     module_op_ptr: Ptr<Operation>,
@@ -37,13 +40,40 @@ pub fn lower_to_llvm(
     intrinsic_backend: mir_lower::IntrinsicBackend,
     module_disambiguator: Option<u64>,
 ) -> Result<Vec<mir_transforms::unroll::HintWarning>, PipelineError> {
+    lower_to_llvm_with_backend(
+        ctx,
+        module_op_ptr,
+        allow_fma_contraction,
+        intrinsic_backend,
+        crate::options::TargetBackend::Cuda,
+        module_disambiguator,
+    )
+}
+
+/// Lowers `dialect-mir` operations to the LLVM dialect with explicit backend target.
+// mir-importer pipeline plumbing; not part of the frontend contract.
+#[doc(hidden)]
+pub fn lower_to_llvm_with_backend(
+    ctx: &mut Context,
+    module_op_ptr: Ptr<Operation>,
+    allow_fma_contraction: bool,
+    intrinsic_backend: mir_lower::IntrinsicBackend,
+    backend: crate::options::TargetBackend,
+    module_disambiguator: Option<u64>,
+) -> Result<Vec<mir_transforms::unroll::HintWarning>, PipelineError> {
     mir_lower::register(ctx);
+
+    let mir_backend = match backend {
+        crate::options::TargetBackend::Cuda => mir_lower::BackendTarget::Cuda,
+        crate::options::TargetBackend::Maca => mir_lower::BackendTarget::Maca,
+    };
 
     match mir_lower::lower_mir_to_llvm_with_options(
         ctx,
         module_op_ptr,
         mir_lower::LoweringOptions {
             allow_fma_contraction,
+            backend: mir_backend,
             intrinsic_backend,
             module_disambiguator,
         },

@@ -59,7 +59,7 @@ impl Fixture {
         block.insert_at_back(raw.deref(&ctx).get_region(0), &ctx);
         let release = FenceProxyAsyncGenericReleaseSharedCtaClusterOp::build(&mut ctx);
         let acquire = FenceProxyAsyncGenericAcquireSharedClusterClusterOp::build(&mut ctx);
-        for (op, marker) in [(release, "v1:i0314"), (acquire, "v1:i0315")] {
+        for (op, marker) in [(release, "v2:i0314"), (acquire, "v2:i0315")] {
             op.deref_mut(&ctx).attributes.set(
                 "cuda_oxide_intrinsic_marker".try_into().unwrap(),
                 StringAttr::new(marker.into()),
@@ -134,9 +134,9 @@ fn proxy_fences_reject_swapped_intrinsic_markers() {
     for acquire in [false, true] {
         let fixture = Fixture::new();
         let (op, wrong, expected) = if acquire {
-            (fixture.acquire, "v1:i0314", "v1:i0315")
+            (fixture.acquire, "v2:i0314", "v2:i0315")
         } else {
-            (fixture.release, "v1:i0315", "v1:i0314")
+            (fixture.release, "v2:i0315", "v2:i0314")
         };
         op.deref_mut(&fixture.ctx).attributes.set(
             "cuda_oxide_intrinsic_marker".try_into().unwrap(),

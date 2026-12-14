@@ -681,6 +681,7 @@ impl Compiler {
         let ll_path = scratch.path().join("module.ll");
         let ptx_path = scratch.path().join("module.ptx");
         let cubin_path = scratch.path().join("module.cubin");
+        let maca_device_binary_path = scratch.path().join("module.devbin");
         let backend_options = BackendOptions {
             iket: crate::options::IketInstrumentation::Auto,
             target_arch: Some(options.target.sm()),
@@ -693,6 +694,9 @@ impl Compiler {
             verbose: options.verbose,
             llc_override: None,
             opt_override: None,
+            mxcc_override: None,
+            maca_path: None,
+            backend: crate::options::TargetBackend::Cuda,
             mir_pass_pipeline: options.mir_pass_pipeline.clone(),
             module_disambiguator: None,
         };
@@ -706,6 +710,7 @@ impl Compiler {
                 ptx: &ptx_path,
                 cubin: &cubin_path,
                 mlir: None,
+                maca_device_binary: &maca_device_binary_path,
                 stale_before_export: &[],
             },
         );
@@ -1040,6 +1045,7 @@ impl From<PipelineError> for CompileError {
                 Self::TargetSelection { target, reason }
             }
             PipelineError::PtxGeneration(message) => Self::Codegen { message },
+            PipelineError::MacaGeneration(message) => Self::Codegen { message },
             PipelineError::Optimization(message) => Self::OptimizationFailed { message },
             PipelineError::NoBody(message) | PipelineError::Translation(message) => {
                 Self::Verification {

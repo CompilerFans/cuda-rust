@@ -63,7 +63,7 @@ pub fn warp_sum(x: f32) -> f32 {
     let mut total = x;
     let mut offset = 16;
     while offset > 0 {
-        total += warp::shuffle_xor_f32_sync(u32::MAX, total, offset);
+        total += warp::shuffle_xor_f32_sync(u64::MAX, total, offset);
         offset /= 2;
     }
     total

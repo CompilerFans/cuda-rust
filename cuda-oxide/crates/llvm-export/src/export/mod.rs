@@ -50,8 +50,8 @@ mod state;
 mod types;
 
 pub use config::{
-    DebugKind, ExportBackendConfig, FunctionLocalStaticPlacement, NvvmExportConfig, NvvmIrDialect,
-    PtxExportConfig, PtxWideExportConfig,
+    DebugKind, ExportBackendConfig, FunctionLocalStaticPlacement, KernelCallingConvention,
+    MacaExportConfig, NvvmExportConfig, NvvmIrDialect, PtxExportConfig, PtxWideExportConfig,
 };
 pub use externs::{AsDeviceExtern, DeviceExternAttrs, DeviceExternDecl, DeviceExternType};
 

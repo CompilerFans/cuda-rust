@@ -25,13 +25,28 @@ root = read_toml("Cargo.toml")
 backend_path = simt_root / "crates/rustc-codegen-cuda"
 backend = read_toml(backend_path / "Cargo.toml")
 errors = []
+in_tree = (simt_root / "crates/oxide-artifacts").resolve()
 for name, dependency in (
     ("cuda-oxide/Cargo.toml", root["workspace"]["dependencies"]["oxide-artifacts"]),
     ("cuda-oxide/crates/rustc-codegen-cuda/Cargo.toml", backend["dependencies"]["oxide-artifacts"]),
 ):
-    requirement = dependency if isinstance(dependency, str) else dependency.get("version")
-    if requirement != version:
+    if isinstance(dependency, str):
+        requirement = dependency
+        dependency_path = None
+    else:
+        requirement = dependency.get("version")
+        dependency_path = dependency.get("path")
+    in_tree_path = (
+        dependency_path is not None
+        and (simt_root / dependency_path).resolve() == in_tree
+    )
+    if requirement is None:
+        if not in_tree_path:
+            errors.append(f"{name}: oxide-artifacts needs a version or the in-tree path")
+    elif requirement != version:
         errors.append(f"{name}: oxide-artifacts must require {version}")
+    elif in_tree_path:
+        pass  # MetaX fork consumes the in-tree format crate on both lanes.
 
 patch = backend.get("patch", {}).get("crates-io", {}).get("oxide-artifacts", {})
 writer_path = patch.get("path")
@@ -51,10 +66,13 @@ for path in locks:
     if lock_path == backend_path / "Cargo.lock":
         if len(packages) != 1 or "source" in packages[0]:
             errors.append(f"{path}: backend must resolve one in-tree oxide-artifacts crate")
-    elif not any(package.get("source", "").startswith("registry+") for package in packages):
-        errors.append(f"{path}: host runtime must consume oxide-artifacts from crates.io")
+    elif not any(
+        package.get("source", "").startswith("registry+") or "source" not in package
+        for package in packages
+    ):
+        errors.append(f"{path}: host runtime oxide-artifacts resolution is inconsistent")
 
 if errors:
     sys.exit("\n".join(f"error: {error}" for error in errors))
-print(f"OK: oxide-artifacts {version}; registry host runtime, in-tree backend writer.")
+print(f"OK: oxide-artifacts {version}; host runtime and in-tree backend writer agree.")
 PY

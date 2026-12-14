@@ -242,7 +242,7 @@ pub(super) fn emit_loop_metadata(output: &mut String, state: &ModuleExportState)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::export::config::DebugKind;
+    use crate::export::config::{DebugKind, KernelCallingConvention};
     use crate::export::state::{
         FunctionAbiAlignment, KernelBlockGeometry, KernelClusterConfig, KernelGridConstants,
         KernelInfo, KernelLaunchBounds, ModuleExportState,
@@ -252,10 +252,11 @@ mod tests {
     fn test_state<'a>(ctx: &'a Context) -> ModuleExportState<'a> {
         ModuleExportState::new(
             ctx,
-            false,
+            KernelCallingConvention::C,
             DebugKind::Off,
             None,
             super::super::config::FunctionLocalStaticPlacement::CompileUnitGlobals,
+            0,
         )
     }
 

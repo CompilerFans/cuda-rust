@@ -201,7 +201,7 @@ pub(in crate::resolve) fn validate_vote_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == recipe.rust_name
-            && policy.rust_arguments == ["u32", "bool"]
+            && policy.rust_arguments == ["u64", "bool"]
             && policy.rust_result == recipe.rust_result
             && !policy.safe
             && policy.must_use
@@ -214,8 +214,8 @@ pub(in crate::resolve) fn validate_vote_policy(
     ensure!(
         policy.dialect_op_type == recipe.dialect_op_type
             && policy.dialect_op_name == recipe.dialect_op_name
-            && policy.dialect_operands == ["i32", "i1"]
-            && policy.dialect_results == [recipe.llvm_result]
+            && policy.dialect_operands == ["i64", "i1"]
+            && policy.dialect_results == [recipe.dialect_result]
             && policy.llvm_arguments == ["i32", "i1"]
             && policy.llvm_results == [recipe.llvm_result]
             && policy.lowering == "generated_vote",
@@ -329,6 +329,8 @@ pub(in crate::resolve) struct VoteRecipe {
     pub(in crate::resolve) dialect_op_type: &'static str,
     pub(in crate::resolve) dialect_op_name: &'static str,
     pub(in crate::resolve) llvm_result: &'static str,
+    /// Dialect-level result type; the fork widens ballot masks to i64.
+    pub(in crate::resolve) dialect_result: &'static str,
     pub(in crate::resolve) ptx_mode: &'static str,
     pub(in crate::resolve) ptx_type: &'static str,
     pub(in crate::resolve) immediate_selection: &'static str,
@@ -349,6 +351,7 @@ pub(in crate::resolve) fn vote_recipe(mode: VoteMode) -> VoteRecipe {
             dialect_op_type: "VoteSyncAllOp",
             dialect_op_name: "nvvm.vote_sync_all",
             llvm_result: "i1",
+            dialect_result: "i1",
             ptx_mode: "all",
             ptx_type: "pred",
             immediate_selection: "VOTE_SYNC_ALLi",
@@ -366,6 +369,7 @@ pub(in crate::resolve) fn vote_recipe(mode: VoteMode) -> VoteRecipe {
             dialect_op_type: "VoteSyncAnyOp",
             dialect_op_name: "nvvm.vote_sync_any",
             llvm_result: "i1",
+            dialect_result: "i1",
             ptx_mode: "any",
             ptx_type: "pred",
             immediate_selection: "VOTE_SYNC_ANYi",
@@ -379,10 +383,11 @@ pub(in crate::resolve) fn vote_recipe(mode: VoteMode) -> VoteRecipe {
             source_record: "int_nvvm_vote_ballot_sync",
             llvm_symbol: "llvm.nvvm.vote.ballot.sync",
             rust_name: "ballot_sync",
-            rust_result: "u32",
+            rust_result: "u64",
             dialect_op_type: "VoteSyncBallotOp",
             dialect_op_name: "nvvm.vote_sync_ballot",
             llvm_result: "i32",
+            dialect_result: "i64",
             ptx_mode: "ballot",
             ptx_type: "b32",
             immediate_selection: "VOTE_SYNC_BALLOTi",
@@ -400,6 +405,7 @@ pub(in crate::resolve) fn vote_recipe(mode: VoteMode) -> VoteRecipe {
             dialect_op_type: "VoteSyncUniOp",
             dialect_op_name: "nvvm.vote_sync_uni",
             llvm_result: "i1",
+            dialect_result: "i1",
             ptx_mode: "uni",
             ptx_type: "pred",
             immediate_selection: "VOTE_SYNC_UNIi",
@@ -438,7 +444,7 @@ pub(in crate::resolve) fn validate_active_mask_policy(
         policy.rust_module == "warp"
             && policy.rust_name == "active_mask"
             && policy.rust_arguments.is_empty()
-            && policy.rust_result == "u32"
+            && policy.rust_result == "u64"
             && policy.safe
             && policy.must_use
             && policy
@@ -454,7 +460,7 @@ pub(in crate::resolve) fn validate_active_mask_policy(
         policy.dialect_op_type == "ActiveMaskOp"
             && policy.dialect_op_name == "nvvm.activemask"
             && policy.dialect_operands.is_empty()
-            && policy.dialect_results == ["i32"]
+            && policy.dialect_results == ["i64"]
             && policy.llvm_arguments.is_empty()
             && policy.llvm_results == ["i32"]
             && policy.lowering == "generated_active_mask",
@@ -715,8 +721,8 @@ pub(in crate::resolve) fn validate_warp_match_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == recipe.rust_name
-            && policy.rust_arguments == ["u32", recipe.rust_value]
-            && policy.rust_result == "u32"
+            && policy.rust_arguments == ["u64", recipe.rust_value]
+            && policy.rust_result == "u64"
             && !policy.safe
             && policy.must_use
             && policy.safe_allowlist_reason.is_none()
@@ -733,8 +739,8 @@ pub(in crate::resolve) fn validate_warp_match_policy(
     ensure!(
         policy.dialect_op_type == recipe.dialect_op_type
             && policy.dialect_op_name == recipe.dialect_op_name
-            && policy.dialect_operands == ["i32", recipe.llvm_value]
-            && policy.dialect_results == ["i32"]
+            && policy.dialect_operands == ["i64", recipe.llvm_value]
+            && policy.dialect_results == ["i64"]
             && policy.llvm_arguments == ["i32", recipe.llvm_value]
             && policy.llvm_results == expected_llvm_results
             && policy.lowering == "generated_warp_match",
@@ -863,7 +869,8 @@ pub(in crate::resolve) fn validate_elect_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == "elect_sync"
-            && policy.rust_arguments == ["u32"]
+            // MetaX's fork widens the member mask to the 64-bit wave mask.
+            && policy.rust_arguments == ["u64"]
             && policy.rust_result == "(u32, bool)"
             && !policy.safe
             && policy.must_use
@@ -876,7 +883,7 @@ pub(in crate::resolve) fn validate_elect_policy(
     ensure!(
         policy.dialect_op_type == "ElectSyncOp"
             && policy.dialect_op_name == "nvvm.elect_sync"
-            && policy.dialect_operands == ["i32"]
+            && policy.dialect_operands == ["i64"]
             && policy.dialect_results == ["i32", "i1"]
             && policy.llvm_arguments == ["i32"]
             && policy.llvm_results == ["i32", "i1"]
@@ -1027,7 +1034,7 @@ pub(in crate::resolve) fn validate_warp_barrier_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == "sync_mask"
-            && policy.rust_arguments == ["u32"]
+            && policy.rust_arguments == ["u64"]
             && policy.rust_result == "()"
             && !policy.safe
             && !policy.must_use
@@ -1040,7 +1047,7 @@ pub(in crate::resolve) fn validate_warp_barrier_policy(
     ensure!(
         policy.dialect_op_type == "BarWarpSyncOp"
             && policy.dialect_op_name == "nvvm.bar_warp_sync"
-            && policy.dialect_operands == ["i32"]
+            && policy.dialect_operands == ["i64"]
             && policy.dialect_results.is_empty()
             && policy.llvm_arguments == ["i32"]
             && policy.llvm_results.is_empty()
@@ -1228,7 +1235,7 @@ pub(in crate::resolve) fn validate_warp_shuffle_policy(
     ensure!(
         policy.rust_module == "warp"
             && policy.rust_name == recipe.rust_name
-            && policy.rust_arguments == ["u32", recipe.rust_value, "u32"]
+            && policy.rust_arguments == ["u64", recipe.rust_value, "u32"]
             && policy.rust_result == recipe.rust_value
             && !policy.safe
             && policy.must_use
@@ -1242,7 +1249,7 @@ pub(in crate::resolve) fn validate_warp_shuffle_policy(
     ensure!(
         policy.dialect_op_type == recipe.dialect_op_type
             && policy.dialect_op_name == recipe.dialect_op_name
-            && policy.dialect_operands == ["i32", recipe.dialect_value, "i32"]
+            && policy.dialect_operands == ["i64", recipe.dialect_value, "i32"]
             && policy.dialect_results == [recipe.dialect_value]
             && policy.lowering == recipe.lowering
             && match recipe.source {

@@ -31,9 +31,19 @@
 //! | `MatchAllSyncI32` | `llvm.nvvm.match.all.sync.i32p`   | Full mask iff all agree      |
 //! | `MatchAllSyncI64` | `llvm.nvvm.match.all.sync.i64p`   | 64-bit variant               |
 
+use crate::BackendTarget;
+use crate::context::lowering_options;
 use crate::convert::intrinsics::common::*;
 use crate::convert::types::convert_type;
+use llvm_export::attributes::{
+    ICmpPredicateAttr, IntegerOverflowFlagsAttr, LlvmAtomicOrdering, SyncScopeAttr,
+};
+use llvm_export::op_interfaces::{
+    BinArithOp, CastOpInterface, CastOpWithNNegInterface, IntBinArithOpWithOverflowFlag,
+};
+use llvm_export::ops as llvm;
 use llvm_export::types as llvm_types;
+use pliron::builtin::attributes::StringAttr;
 use pliron::builtin::types::{FP32Type, IntegerType, Signedness};
 use pliron::context::{Context, Ptr};
 use pliron::irbuild::dialect_conversion::{DialectConversionRewriter, OperandsInfo};
@@ -43,6 +53,7 @@ use pliron::op::Op;
 use pliron::operation::Operation;
 use pliron::result::Result;
 use pliron::r#type::Typed;
+use pliron::value::Value;
 
 /// Convert i32 shuffle operation to LLVM intrinsic call.
 ///
@@ -58,6 +69,11 @@ pub(crate) fn convert_shuffle_i32(
     intrinsic_name: &str,
     clamp: i32,
 ) -> Result<()> {
+    let opts = lowering_options(ctx);
+    if opts.backend == BackendTarget::Maca {
+        return convert_maca_shuffle_i32(ctx, rewriter, op, intrinsic_name);
+    }
+
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
 
     let operands: Vec<_> = op.deref(ctx).operands().collect();
@@ -89,6 +105,106 @@ pub(crate) fn convert_shuffle_i32(
     Ok(())
 }
 
+/// Convert i32 shuffle for MXMACA using `bsm.bpermute(offset, value)`.
+///
+/// MXMACA shuffle is through BSM (shared memory), not register shuffle.
+/// The offset is `lane * 4` (byte offset for i32).
+fn convert_maca_shuffle_i32(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    intrinsic_name: &str,
+) -> Result<()> {
+    let operands: Vec<_> = op.deref(ctx).operands().collect();
+    if operands.len() != 3 {
+        return pliron::input_err_noloc!(
+            "Warp shuffle i32 requires 3 operands [mask, value, lane_or_delta]"
+        );
+    }
+    let (_mask, val, lane_or_delta) = (operands[0], operands[1], operands[2]);
+    let result = emit_maca_shuffle_i32(ctx, rewriter, op, val, lane_or_delta, intrinsic_name)?;
+    rewriter.replace_operation_with_values(ctx, op, vec![result]);
+    Ok(())
+}
+
+fn emit_maca_shuffle_i32(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    current_op: Ptr<Operation>,
+    val: pliron::value::Value,
+    lane_or_delta: pliron::value::Value,
+    intrinsic_name: &str,
+) -> Result<pliron::value::Value> {
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let lane = crate::convert::intrinsics::basic::emit_maca_lane_id(ctx, rewriter, current_op)?;
+    let wave_mask = create_i32_const(ctx, rewriter, 63);
+    let wave_size = create_i32_const(ctx, rewriter, 64);
+    let overflow_flags = IntegerOverflowFlagsAttr::default();
+
+    let source_lane = if intrinsic_name.contains("idx") {
+        let masked = llvm::AndOp::new(ctx, lane_or_delta, wave_mask);
+        rewriter.insert_operation(ctx, masked.get_operation());
+        masked.get_operation().deref(ctx).get_result(0)
+    } else if intrinsic_name.contains("up") {
+        let candidate =
+            llvm::SubOp::new_with_overflow_flag(ctx, lane, lane_or_delta, overflow_flags.clone());
+        rewriter.insert_operation(ctx, candidate.get_operation());
+        let out_of_range = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::ULT, lane, lane_or_delta);
+        rewriter.insert_operation(ctx, out_of_range.get_operation());
+        let out_of_range_value = out_of_range.get_operation().deref(ctx).get_result(0);
+        let candidate_value = candidate.get_operation().deref(ctx).get_result(0);
+        let selected = llvm::SelectOp::new(ctx, out_of_range_value, lane, candidate_value);
+        rewriter.insert_operation(ctx, selected.get_operation());
+        selected.get_operation().deref(ctx).get_result(0)
+    } else {
+        let candidate = if intrinsic_name.contains("down") {
+            let candidate = llvm::AddOp::new_with_overflow_flag(
+                ctx,
+                lane,
+                lane_or_delta,
+                overflow_flags.clone(),
+            );
+            rewriter.insert_operation(ctx, candidate.get_operation());
+            candidate.get_operation().deref(ctx).get_result(0)
+        } else if intrinsic_name.contains("bfly") {
+            let candidate = llvm::XorOp::new(ctx, lane, lane_or_delta);
+            rewriter.insert_operation(ctx, candidate.get_operation());
+            candidate.get_operation().deref(ctx).get_result(0)
+        } else {
+            return pliron::input_err_noloc!(
+                "unknown MACA shuffle mode for intrinsic `{}`",
+                intrinsic_name
+            );
+        };
+        let out_of_range = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::UGE, candidate, wave_size);
+        rewriter.insert_operation(ctx, out_of_range.get_operation());
+        let out_of_range_value = out_of_range.get_operation().deref(ctx).get_result(0);
+        let selected = llvm::SelectOp::new(ctx, out_of_range_value, lane, candidate);
+        rewriter.insert_operation(ctx, selected.get_operation());
+        selected.get_operation().deref(ctx).get_result(0)
+    };
+
+    let two = create_i32_const(ctx, rewriter, 2);
+    let byte_offset = llvm::ShlOp::new_with_overflow_flag(ctx, source_lane, two, overflow_flags);
+    rewriter.insert_operation(ctx, byte_offset.get_operation());
+    let byte_offset_value = byte_offset.get_operation().deref(ctx).get_result(0);
+    let func_ty = llvm_types::FuncType::get(
+        ctx,
+        i32_ty.into(),
+        vec![i32_ty.into(), i32_ty.into()],
+        false,
+    );
+    let call_op = call_intrinsic(
+        ctx,
+        rewriter,
+        current_op,
+        "llvm_mxc_bsm_bpermute",
+        func_ty,
+        vec![byte_offset_value, val],
+    )?;
+    Ok(call_op.deref(ctx).get_result(0))
+}
+
 /// Convert f32 shuffle operation to LLVM intrinsic call.
 ///
 /// Operand layout: `[mask, value, lane_or_delta]`. See `convert_shuffle_i32`
@@ -103,6 +219,30 @@ pub(crate) fn convert_shuffle_f32(
 ) -> Result<()> {
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
     let f32_ty = FP32Type::get(ctx);
+
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let operands: Vec<_> = op.deref(ctx).operands().collect();
+        if operands.len() != 3 {
+            return pliron::input_err_noloc!(
+                "Warp shuffle f32 requires 3 operands [mask, value, lane_or_delta]"
+            );
+        }
+        let value_bits = llvm::BitcastOp::new(ctx, operands[1], i32_ty.into());
+        rewriter.insert_operation(ctx, value_bits.get_operation());
+        let value_bits_value = value_bits.get_operation().deref(ctx).get_result(0);
+        let shuffled_bits = emit_maca_shuffle_i32(
+            ctx,
+            rewriter,
+            op,
+            value_bits_value,
+            operands[2],
+            intrinsic_name,
+        )?;
+        let result = llvm::BitcastOp::new(ctx, shuffled_bits, f32_ty.into());
+        rewriter.insert_operation(ctx, result.get_operation());
+        rewriter.replace_operation(ctx, op, result.get_operation());
+        return Ok(());
+    }
 
     let operands: Vec<_> = op.deref(ctx).operands().collect();
     if operands.len() != 3 {
@@ -159,7 +299,7 @@ pub(crate) fn convert_shuffle_i64(
     clamp: i32,
 ) -> Result<()> {
     let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
-
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
     let operands: Vec<_> = op.deref(ctx).operands().collect();
     if operands.len() != 3 {
         return pliron::input_err_noloc!(
@@ -167,6 +307,47 @@ pub(crate) fn convert_shuffle_i64(
         );
     }
     let (mask, val, lane_or_delta) = (operands[0], operands[1], operands[2]);
+
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let low = llvm::TruncOp::new(ctx, val, i32_ty.into());
+        rewriter.insert_operation(ctx, low.get_operation());
+        let low = low.get_operation().deref(ctx).get_result(0);
+        let shift_32 = create_i64_const(ctx, rewriter, 32);
+        let high_shifted = llvm::LShrOp::new(ctx, val, shift_32);
+        rewriter.insert_operation(ctx, high_shifted.get_operation());
+        let high_shifted = high_shifted.get_operation().deref(ctx).get_result(0);
+        let high = llvm::TruncOp::new(ctx, high_shifted, i32_ty.into());
+        rewriter.insert_operation(ctx, high.get_operation());
+        let high = high.get_operation().deref(ctx).get_result(0);
+
+        let intrinsic_name = match mode {
+            "idx" => "llvm_nvvm_shfl_sync_idx_i64",
+            "bfly" => "llvm_nvvm_shfl_sync_bfly_i64",
+            "down" => "llvm_nvvm_shfl_sync_down_i64",
+            "up" => "llvm_nvvm_shfl_sync_up_i64",
+            _ => return pliron::input_err_noloc!("unknown MACA i64 shuffle mode `{}`", mode),
+        };
+        let low = emit_maca_shuffle_i32(ctx, rewriter, op, low, lane_or_delta, intrinsic_name)?;
+        let high = emit_maca_shuffle_i32(ctx, rewriter, op, high, lane_or_delta, intrinsic_name)?;
+        let low = llvm::ZExtOp::new_with_nneg(ctx, low, i64_ty.into(), false);
+        rewriter.insert_operation(ctx, low.get_operation());
+        let low = low.get_operation().deref(ctx).get_result(0);
+        let high = llvm::ZExtOp::new_with_nneg(ctx, high, i64_ty.into(), false);
+        rewriter.insert_operation(ctx, high.get_operation());
+        let high = high.get_operation().deref(ctx).get_result(0);
+        let high = llvm::ShlOp::new_with_overflow_flag(
+            ctx,
+            high,
+            shift_32,
+            IntegerOverflowFlagsAttr::default(),
+        );
+        rewriter.insert_operation(ctx, high.get_operation());
+        let high = high.get_operation().deref(ctx).get_result(0);
+        let combined = llvm::OrOp::new(ctx, low, high);
+        rewriter.insert_operation(ctx, combined.get_operation());
+        rewriter.replace_operation(ctx, op, combined.get_operation());
+        return Ok(());
+    }
 
     let asm_template = format!(
         "{{ .reg .b32 lo; .reg .b32 hi; mov.b64 {{lo, hi}}, $1; \
@@ -198,6 +379,11 @@ pub(crate) fn convert_vote(
     _operands_info: &OperandsInfo,
     intrinsic_name: &str,
 ) -> Result<()> {
+    let opts = lowering_options(ctx);
+    if opts.backend == BackendTarget::Maca {
+        return convert_maca_vote(ctx, rewriter, op, intrinsic_name);
+    }
+
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
     let i1_ty = IntegerType::get(ctx, 1, Signedness::Signless);
 
@@ -227,6 +413,71 @@ pub(crate) fn convert_vote(
     Ok(())
 }
 
+/// Convert Wave64 vote operations using the integer predicate-mask intrinsic.
+fn convert_maca_vote(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    intrinsic_name: &str,
+) -> Result<()> {
+    let operands: Vec<_> = op.deref(ctx).operands().collect();
+    if operands.len() != 2 {
+        return pliron::input_err_noloc!("Warp ballot requires 2 operands [mask, predicate]");
+    }
+    let (mask, predicate) = (operands[0], operands[1]);
+    let predicate_mask = emit_maca_predicate_mask(ctx, rewriter, op, predicate)?;
+    let masked = llvm::AndOp::new(ctx, predicate_mask, mask);
+    rewriter.insert_operation(ctx, masked.get_operation());
+    let masked_value = masked.get_operation().deref(ctx).get_result(0);
+
+    if intrinsic_name.contains("ballot") {
+        rewriter.replace_operation(ctx, op, masked.get_operation());
+    } else {
+        let zero_mask = create_i64_const(ctx, rewriter, 0);
+        let (predicate, rhs) = if intrinsic_name.contains("all") {
+            (ICmpPredicateAttr::EQ, mask)
+        } else if intrinsic_name.contains("any") {
+            (ICmpPredicateAttr::NE, zero_mask)
+        } else {
+            return pliron::input_err_noloc!("unknown MACA vote intrinsic `{}`", intrinsic_name);
+        };
+        let result = llvm::ICmpOp::new(ctx, predicate, masked_value, rhs);
+        rewriter.insert_operation(ctx, result.get_operation());
+        rewriter.replace_operation(ctx, op, result.get_operation());
+    }
+    Ok(())
+}
+
+fn emit_maca_predicate_mask(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    current_op: Ptr<Operation>,
+    predicate: pliron::value::Value,
+) -> Result<pliron::value::Value> {
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let predicate_i32 = llvm::ZExtOp::new_with_nneg(ctx, predicate, i32_ty.into(), false);
+    rewriter.insert_operation(ctx, predicate_i32.get_operation());
+    let predicate_i32_value = predicate_i32.get_operation().deref(ctx).get_result(0);
+    let zero = create_i32_const(ctx, rewriter, 0);
+    let compare_ne = create_i32_const(ctx, rewriter, 33);
+    let func_ty = llvm_types::FuncType::get(
+        ctx,
+        i64_ty.into(),
+        vec![i32_ty.into(), i32_ty.into(), i32_ty.into()],
+        false,
+    );
+    let call_op = call_intrinsic(
+        ctx,
+        rewriter,
+        current_op,
+        "llvm_mxc_icmp_i64_i32",
+        func_ty,
+        vec![predicate_i32_value, zero, compare_ne],
+    )?;
+    Ok(call_op.deref(ctx).get_result(0))
+}
+
 /// Convert a `match.any.sync` op to its LLVM intrinsic call.
 ///
 /// Operand layout: `[mask, value]`. Result is i32 (bitmask of equal-value lanes).
@@ -239,13 +490,23 @@ pub(crate) fn convert_match_any(
     intrinsic_name: &str,
     value_ty: pliron::r#type::TypeHandle,
 ) -> Result<()> {
-    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
-
     let operands: Vec<_> = op.deref(ctx).operands().collect();
     if operands.len() != 2 {
         return pliron::input_err_noloc!("match.any.sync requires 2 operands [mask, value]");
     }
     let (mask, value) = (operands[0], operands[1]);
+
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let result = emit_maca_match_any(ctx, rewriter, op, mask, value, intrinsic_name)?;
+        rewriter.replace_operation_with_values(ctx, op, vec![result]);
+        return Ok(());
+    }
+
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let mask_i32 = llvm::TruncOp::new(ctx, mask, i32_ty.into());
+    rewriter.insert_operation(ctx, mask_i32.get_operation());
+    let mask_i32 = mask_i32.get_operation().deref(ctx).get_result(0);
 
     let func_ty =
         llvm_types::FuncType::get(ctx, i32_ty.into(), vec![i32_ty.into(), value_ty], false);
@@ -256,10 +517,66 @@ pub(crate) fn convert_match_any(
         op,
         intrinsic_name,
         func_ty,
-        vec![mask, value],
+        vec![mask_i32, value],
     )?;
-    rewriter.replace_operation(ctx, op, call_op);
+    let call_result = call_op.deref(ctx).get_result(0);
+    let result = llvm::ZExtOp::new_with_nneg(ctx, call_result, i64_ty.into(), false);
+    rewriter.insert_operation(ctx, result.get_operation());
+    rewriter.replace_operation(ctx, op, result.get_operation());
     Ok(())
+}
+
+fn emit_maca_match_any(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    current_op: Ptr<Operation>,
+    mask: pliron::value::Value,
+    value: pliron::value::Value,
+    intrinsic_name: &str,
+) -> Result<pliron::value::Value> {
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let bit_count = if intrinsic_name.contains("i64") {
+        64
+    } else {
+        32
+    };
+    let mut matched = mask;
+    for bit in 0..bit_count {
+        let bit_value = if bit_count == 64 {
+            let shift = create_i64_const(ctx, rewriter, bit);
+            let shifted = llvm::LShrOp::new(ctx, value, shift);
+            rewriter.insert_operation(ctx, shifted.get_operation());
+            let shifted = shifted.get_operation().deref(ctx).get_result(0);
+            let low = llvm::TruncOp::new(ctx, shifted, i32_ty.into());
+            rewriter.insert_operation(ctx, low.get_operation());
+            low.get_operation().deref(ctx).get_result(0)
+        } else {
+            let shift = create_i32_const(ctx, rewriter, bit as i32);
+            let shifted = llvm::LShrOp::new(ctx, value, shift);
+            rewriter.insert_operation(ctx, shifted.get_operation());
+            shifted.get_operation().deref(ctx).get_result(0)
+        };
+        let one = create_i32_const(ctx, rewriter, 1);
+        let bit_value = llvm::AndOp::new(ctx, bit_value, one);
+        rewriter.insert_operation(ctx, bit_value.get_operation());
+        let bit_value = bit_value.get_operation().deref(ctx).get_result(0);
+        let zero = create_i32_const(ctx, rewriter, 0);
+        let own_bit = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::NE, bit_value, zero);
+        rewriter.insert_operation(ctx, own_bit.get_operation());
+        let own_bit = own_bit.get_operation().deref(ctx).get_result(0);
+        let lanes_with_bit = emit_maca_predicate_mask(ctx, rewriter, current_op, own_bit)?;
+        let all_ones = create_i64_const(ctx, rewriter, -1);
+        let complement = llvm::XorOp::new(ctx, lanes_with_bit, all_ones);
+        rewriter.insert_operation(ctx, complement.get_operation());
+        let complement = complement.get_operation().deref(ctx).get_result(0);
+        let same_bit = llvm::SelectOp::new(ctx, own_bit, lanes_with_bit, complement);
+        rewriter.insert_operation(ctx, same_bit.get_operation());
+        let same_bit = same_bit.get_operation().deref(ctx).get_result(0);
+        let next = llvm::AndOp::new(ctx, matched, same_bit);
+        rewriter.insert_operation(ctx, next.get_operation());
+        matched = next.get_operation().deref(ctx).get_result(0);
+    }
+    Ok(matched)
 }
 
 /// Convert a `redux.sync.add` op to its LLVM intrinsic call.
@@ -288,6 +605,18 @@ pub(crate) fn convert_redux(
     }
     let (mask, value) = (operands[0], operands[1]);
 
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let result = emit_maca_redux(ctx, rewriter, op, mask, value, intrinsic_name)?;
+        rewriter.replace_operation_with_values(ctx, op, vec![result]);
+        return Ok(());
+    }
+
+    // The wave/member mask is a 64-bit value in this pipeline; the NVVM
+    // intrinsic takes a 32-bit membermask, so truncate only on the CUDA path.
+    let mask_i32 = llvm::TruncOp::new(ctx, mask, i32_ty.into());
+    rewriter.insert_operation(ctx, mask_i32.get_operation());
+    let mask_i32 = mask_i32.get_operation().deref(ctx).get_result(0);
+
     let value_ty = value.get_type(ctx);
     let mir_result_ty = op.deref(ctx).get_result(0).get_type(ctx);
     let result_ty =
@@ -301,10 +630,193 @@ pub(crate) fn convert_redux(
         op,
         intrinsic_name,
         func_ty,
-        vec![value, mask],
+        vec![value, mask_i32],
     )?;
     rewriter.replace_operation(ctx, op, call_op);
     Ok(())
+}
+
+fn emit_maca_redux(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    current_op: Ptr<Operation>,
+    mask: pliron::value::Value,
+    value: pliron::value::Value,
+    intrinsic_name: &str,
+) -> Result<pliron::value::Value> {
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let lane = crate::convert::intrinsics::basic::emit_maca_lane_id(ctx, rewriter, current_op)?;
+    let original = value;
+    let mut result = value;
+    let overflow_flags = IntegerOverflowFlagsAttr::default();
+
+    for (log_stride, stride) in [1i32, 2, 4, 8, 16, 32].into_iter().enumerate() {
+        let stride_value = create_i32_const(ctx, rewriter, stride);
+        let candidate = llvm::XorOp::new(ctx, lane, stride_value);
+        rewriter.insert_operation(ctx, candidate.get_operation());
+        let candidate = candidate.get_operation().deref(ctx).get_result(0);
+
+        let group = if log_stride == 0 {
+            candidate
+        } else {
+            let shift = create_i32_const(ctx, rewriter, log_stride as i32);
+            let group = llvm::LShrOp::new(ctx, candidate, shift);
+            rewriter.insert_operation(ctx, group.get_operation());
+            group.get_operation().deref(ctx).get_result(0)
+        };
+        let group_base = if log_stride == 0 {
+            group
+        } else {
+            let shift = create_i32_const(ctx, rewriter, log_stride as i32);
+            let base =
+                llvm::ShlOp::new_with_overflow_flag(ctx, group, shift, overflow_flags.clone());
+            rewriter.insert_operation(ctx, base.get_operation());
+            base.get_operation().deref(ctx).get_result(0)
+        };
+        let group_base = llvm::ZExtOp::new_with_nneg(ctx, group_base, i64_ty.into(), false);
+        rewriter.insert_operation(ctx, group_base.get_operation());
+        let group_base = group_base.get_operation().deref(ctx).get_result(0);
+        let half = create_i64_const(ctx, rewriter, (1i64 << stride) - 1);
+        let half =
+            llvm::ShlOp::new_with_overflow_flag(ctx, half, group_base, overflow_flags.clone());
+        rewriter.insert_operation(ctx, half.get_operation());
+        let half = half.get_operation().deref(ctx).get_result(0);
+        let half = llvm::AndOp::new(ctx, half, mask);
+        rewriter.insert_operation(ctx, half.get_operation());
+        let half = half.get_operation().deref(ctx).get_result(0);
+
+        let candidate_i64 = llvm::ZExtOp::new_with_nneg(ctx, candidate, i64_ty.into(), false);
+        rewriter.insert_operation(ctx, candidate_i64.get_operation());
+        let candidate_i64 = candidate_i64.get_operation().deref(ctx).get_result(0);
+        let one = create_i64_const(ctx, rewriter, 1);
+        let candidate_bit =
+            llvm::ShlOp::new_with_overflow_flag(ctx, one, candidate_i64, overflow_flags.clone());
+        rewriter.insert_operation(ctx, candidate_bit.get_operation());
+        let candidate_bit = candidate_bit.get_operation().deref(ctx).get_result(0);
+        let candidate_member = llvm::AndOp::new(ctx, mask, candidate_bit);
+        rewriter.insert_operation(ctx, candidate_member.get_operation());
+        let candidate_member = candidate_member.get_operation().deref(ctx).get_result(0);
+        let zero_i64 = create_i64_const(ctx, rewriter, 0);
+        let candidate_member =
+            llvm::ICmpOp::new(ctx, ICmpPredicateAttr::NE, candidate_member, zero_i64);
+        rewriter.insert_operation(ctx, candidate_member.get_operation());
+        let candidate_member = candidate_member.get_operation().deref(ctx).get_result(0);
+
+        let zero_undef = create_i1_const(ctx, rewriter, false);
+        let i1_ty = IntegerType::get(ctx, 1, Signedness::Signless);
+        let cttz_ty =
+            llvm_types::FuncType::get(ctx, i64_ty.into(), vec![i64_ty.into(), i1_ty.into()], false);
+        let fallback = call_intrinsic(
+            ctx,
+            rewriter,
+            current_op,
+            "llvm_cttz_i64",
+            cttz_ty,
+            vec![half, zero_undef],
+        )?;
+        let fallback = fallback.deref(ctx).get_result(0);
+        let fallback = llvm::TruncOp::new(ctx, fallback, i32_ty.into());
+        rewriter.insert_operation(ctx, fallback.get_operation());
+        let fallback = fallback.get_operation().deref(ctx).get_result(0);
+        let source = llvm::SelectOp::new(ctx, candidate_member, candidate, fallback);
+        rewriter.insert_operation(ctx, source.get_operation());
+        let source = source.get_operation().deref(ctx).get_result(0);
+        let shuffled = emit_maca_shuffle_i32(
+            ctx,
+            rewriter,
+            current_op,
+            result,
+            source,
+            "llvm_nvvm_shfl_sync_idx_i32",
+        )?;
+
+        let source_i64 = llvm::ZExtOp::new_with_nneg(ctx, source, i64_ty.into(), false);
+        rewriter.insert_operation(ctx, source_i64.get_operation());
+        let source_i64 = source_i64.get_operation().deref(ctx).get_result(0);
+        let one = create_i64_const(ctx, rewriter, 1);
+        let source_bit =
+            llvm::ShlOp::new_with_overflow_flag(ctx, one, source_i64, overflow_flags.clone());
+        rewriter.insert_operation(ctx, source_bit.get_operation());
+        let source_bit = source_bit.get_operation().deref(ctx).get_result(0);
+        let source_member = llvm::AndOp::new(ctx, mask, source_bit);
+        rewriter.insert_operation(ctx, source_member.get_operation());
+        let source_member = source_member.get_operation().deref(ctx).get_result(0);
+        let zero_i64 = create_i64_const(ctx, rewriter, 0);
+        let source_member = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::NE, source_member, zero_i64);
+        rewriter.insert_operation(ctx, source_member.get_operation());
+        let source_member = source_member.get_operation().deref(ctx).get_result(0);
+
+        let identity = if intrinsic_name.contains("and") || intrinsic_name.contains("umin") {
+            create_i32_const(ctx, rewriter, -1)
+        } else if intrinsic_name.contains("min") {
+            create_i32_const(ctx, rewriter, i32::MAX)
+        } else if intrinsic_name.contains("max") && !intrinsic_name.contains("umax") {
+            create_i32_const(ctx, rewriter, i32::MIN)
+        } else {
+            create_i32_const(ctx, rewriter, 0)
+        };
+        let rhs = llvm::SelectOp::new(ctx, source_member, shuffled, identity);
+        rewriter.insert_operation(ctx, rhs.get_operation());
+        let rhs = rhs.get_operation().deref(ctx).get_result(0);
+        result = if intrinsic_name.contains("add") {
+            let next =
+                llvm::AddOp::new_with_overflow_flag(ctx, result, rhs, overflow_flags.clone());
+            rewriter.insert_operation(ctx, next.get_operation());
+            next.get_operation().deref(ctx).get_result(0)
+        } else if intrinsic_name.contains("and") {
+            let next = llvm::AndOp::new(ctx, result, rhs);
+            rewriter.insert_operation(ctx, next.get_operation());
+            next.get_operation().deref(ctx).get_result(0)
+        } else if intrinsic_name.contains("xor") {
+            let next = llvm::XorOp::new(ctx, result, rhs);
+            rewriter.insert_operation(ctx, next.get_operation());
+            next.get_operation().deref(ctx).get_result(0)
+        } else if intrinsic_name.contains("or") {
+            let next = llvm::OrOp::new(ctx, result, rhs);
+            rewriter.insert_operation(ctx, next.get_operation());
+            next.get_operation().deref(ctx).get_result(0)
+        } else {
+            let predicate = if intrinsic_name.contains("umin") {
+                ICmpPredicateAttr::ULT
+            } else if intrinsic_name.contains("umax") {
+                ICmpPredicateAttr::UGT
+            } else if intrinsic_name.contains("min") {
+                ICmpPredicateAttr::SLT
+            } else if intrinsic_name.contains("max") {
+                ICmpPredicateAttr::SGT
+            } else {
+                return pliron::input_err_noloc!(
+                    "unknown MACA redux intrinsic `{}`",
+                    intrinsic_name
+                );
+            };
+            let choose_rhs = llvm::ICmpOp::new(ctx, predicate, rhs, result);
+            rewriter.insert_operation(ctx, choose_rhs.get_operation());
+            let choose_rhs = choose_rhs.get_operation().deref(ctx).get_result(0);
+            let next = llvm::SelectOp::new(ctx, choose_rhs, rhs, result);
+            rewriter.insert_operation(ctx, next.get_operation());
+            next.get_operation().deref(ctx).get_result(0)
+        };
+    }
+
+    let lane_i64 = llvm::ZExtOp::new_with_nneg(ctx, lane, i64_ty.into(), false);
+    rewriter.insert_operation(ctx, lane_i64.get_operation());
+    let lane_i64 = lane_i64.get_operation().deref(ctx).get_result(0);
+    let one = create_i64_const(ctx, rewriter, 1);
+    let lane_bit = llvm::ShlOp::new_with_overflow_flag(ctx, one, lane_i64, overflow_flags);
+    rewriter.insert_operation(ctx, lane_bit.get_operation());
+    let lane_bit = lane_bit.get_operation().deref(ctx).get_result(0);
+    let lane_member = llvm::AndOp::new(ctx, mask, lane_bit);
+    rewriter.insert_operation(ctx, lane_member.get_operation());
+    let lane_member = lane_member.get_operation().deref(ctx).get_result(0);
+    let zero_i64 = create_i64_const(ctx, rewriter, 0);
+    let lane_member = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::NE, lane_member, zero_i64);
+    rewriter.insert_operation(ctx, lane_member.get_operation());
+    let lane_member = lane_member.get_operation().deref(ctx).get_result(0);
+    let final_value = llvm::SelectOp::new(ctx, lane_member, result, original);
+    rewriter.insert_operation(ctx, final_value.get_operation());
+    Ok(final_value.get_operation().deref(ctx).get_result(0))
 }
 
 /// Convert an `activemask` op to its LLVM intrinsic call.
@@ -316,12 +828,56 @@ pub(crate) fn convert_active_mask(
     op: Ptr<Operation>,
     _operands_info: &OperandsInfo,
 ) -> Result<()> {
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+        let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+        let one = create_i32_const(ctx, rewriter, 1);
+        let zero = create_i32_const(ctx, rewriter, 0);
+        let compare_ne = create_i32_const(ctx, rewriter, 33);
+        let func_ty = llvm_types::FuncType::get(
+            ctx,
+            i64_ty.into(),
+            vec![i32_ty.into(), i32_ty.into(), i32_ty.into()],
+            false,
+        );
+        let call = call_intrinsic(
+            ctx,
+            rewriter,
+            op,
+            "llvm_mxc_icmp_i64_i32",
+            func_ty,
+            vec![one, zero, compare_ne],
+        )?;
+        rewriter.replace_operation(ctx, op, call);
+        return Ok(());
+    }
+
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
 
-    let func_ty = llvm_types::FuncType::get(ctx, i32_ty.into(), vec![], false);
-
-    let call_op = call_intrinsic(ctx, rewriter, op, "llvm_nvvm_activemask", func_ty, vec![])?;
-    rewriter.replace_operation(ctx, op, call_op);
+    // libNVVM has no activemask intrinsic; the generated-catalog backend
+    // route uses exact convergent inline PTX there. The op result is a
+    // 64-bit wave mask, so both paths zero-extend the i32 hardware result.
+    let mask_i32 = if lowering_options(ctx).intrinsic_backend == crate::IntrinsicBackend::LibNvvm {
+        inline_asm_convergent(
+            ctx,
+            rewriter,
+            op,
+            i32_ty.into(),
+            vec![],
+            "activemask.b32 $0;",
+            "=r,~{memory}",
+        )
+        .deref(ctx)
+        .get_result(0)
+    } else {
+        let func_ty = llvm_types::FuncType::get(ctx, i32_ty.into(), vec![], false);
+        let call_op = call_intrinsic(ctx, rewriter, op, "llvm_nvvm_activemask", func_ty, vec![])?;
+        call_op.deref(ctx).get_result(0)
+    };
+    let extended = llvm::ZExtOp::new_with_nneg(ctx, mask_i32, i64_ty.into(), true);
+    rewriter.insert_operation(ctx, extended.get_operation());
+    rewriter.replace_operation(ctx, op, extended.get_operation());
     Ok(())
 }
 
@@ -335,6 +891,23 @@ pub(crate) fn convert_bar_warp_sync(
     op: Ptr<Operation>,
     _operands_info: &OperandsInfo,
 ) -> Result<()> {
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let operands: Vec<_> = op.deref(ctx).operands().collect();
+        if operands.len() != 1 {
+            return pliron::input_err_noloc!("bar.warp.sync requires 1 operand [mask]");
+        }
+        let warp_scope = SyncScopeAttr::NamedScope(StringAttr::new("warp".to_string()));
+        let release = llvm::FenceOp::new(ctx, LlvmAtomicOrdering::Release, warp_scope.clone());
+        rewriter.insert_operation(ctx, release.get_operation());
+        let void_ty = llvm_types::VoidType::get(ctx);
+        let func_ty = llvm_types::FuncType::get(ctx, void_ty.into(), vec![], false);
+        call_intrinsic(ctx, rewriter, op, "llvm_mxc_barrier_warp", func_ty, vec![])?;
+        let acquire = llvm::FenceOp::new(ctx, LlvmAtomicOrdering::Acquire, warp_scope);
+        rewriter.insert_operation(ctx, acquire.get_operation());
+        rewriter.erase_operation(ctx, op);
+        return Ok(());
+    }
+
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
     let void_ty = llvm_types::VoidType::get(ctx);
 
@@ -382,6 +955,25 @@ pub(crate) fn convert_match_all(
     }
     let (mask, value) = (operands[0], operands[1]);
 
+    if lowering_options(ctx).backend == BackendTarget::Maca {
+        let matched = emit_maca_match_any(ctx, rewriter, op, mask, value, intrinsic_name)?;
+        let all = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::EQ, matched, mask);
+        rewriter.insert_operation(ctx, all.get_operation());
+        let zero = create_i64_const(ctx, rewriter, 0);
+        let all = all.get_operation().deref(ctx).get_result(0);
+        let result = llvm::SelectOp::new(ctx, all, mask, zero);
+        rewriter.insert_operation(ctx, result.get_operation());
+        rewriter.replace_operation(ctx, op, result.get_operation());
+        return Ok(());
+    }
+
+    // The wave/member mask is a 64-bit value in this pipeline; the NVVM
+    // intrinsic takes a 32-bit membermask, so truncate only on the CUDA path.
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let mask_i32 = llvm::TruncOp::new(ctx, mask, i32_ty.into());
+    rewriter.insert_operation(ctx, mask_i32.get_operation());
+    let mask_i32 = mask_i32.get_operation().deref(ctx).get_result(0);
+
     let struct_ty = llvm_types::StructType::get_unnamed(
         ctx,
         (
@@ -398,7 +990,7 @@ pub(crate) fn convert_match_all(
         op,
         intrinsic_name,
         func_ty,
-        vec![mask, value],
+        vec![mask_i32, value],
     )?;
     let struct_result = call_op.deref(ctx).get_result(0);
 
@@ -407,8 +999,56 @@ pub(crate) fn convert_match_all(
     rewriter.insert_operation(ctx, extract_op.get_operation());
     let mask_result = extract_op.get_operation().deref(ctx).get_result(0);
 
-    rewriter.replace_operation_with_values(ctx, op, vec![mask_result]);
+    let mask_result = llvm::ZExtOp::new_with_nneg(ctx, mask_result, i64_ty.into(), false);
+    rewriter.insert_operation(ctx, mask_result.get_operation());
+    rewriter.replace_operation(ctx, op, mask_result.get_operation());
     Ok(())
+}
+
+/// Narrow an elect member mask to the 32-bit `elect.sync` operand.
+fn elect_mask_i32(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    mask: Value,
+) -> Result<Value> {
+    let width = mask
+        .get_type(ctx)
+        .deref(ctx)
+        .downcast_ref::<IntegerType>()
+        .map(|integer| integer.width());
+    if width == Some(32) {
+        return Ok(mask);
+    }
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let trunc = llvm::TruncOp::new(ctx, mask, i32_ty.into());
+    let trunc_op = trunc.get_operation();
+    crate::convert::preserve_location(ctx, op, trunc_op);
+    rewriter.insert_operation(ctx, trunc_op);
+    Ok(trunc_op.deref(ctx).get_result(0))
+}
+
+/// Widen an elect member mask to the 64-bit MXMACA wave mask.
+fn elect_mask_i64(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+    mask: Value,
+) -> Result<Value> {
+    let width = mask
+        .get_type(ctx)
+        .deref(ctx)
+        .downcast_ref::<IntegerType>()
+        .map(|integer| integer.width());
+    if width == Some(64) {
+        return Ok(mask);
+    }
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let zext = llvm::ZExtOp::new(ctx, mask, i64_ty.into());
+    let zext_op = zext.get_operation();
+    crate::convert::preserve_location(ctx, op, zext_op);
+    rewriter.insert_operation(ctx, zext_op);
+    Ok(zext_op.deref(ctx).get_result(0))
 }
 
 /// Convert `elect.sync` through LLVM's typed NVVM intrinsic.
@@ -428,6 +1068,7 @@ pub(crate) fn convert_elect_sync_typed(
         return pliron::input_err_noloc!("elect.sync requires 1 operand [mask]");
     }
 
+    let mask = elect_mask_i32(ctx, rewriter, op, operands[0])?;
     let struct_ty = llvm_types::StructType::get_unnamed(
         ctx,
         (
@@ -436,14 +1077,7 @@ pub(crate) fn convert_elect_sync_typed(
         ),
     );
     let func_ty = llvm_types::FuncType::get(ctx, struct_ty.into(), vec![i32_ty.into()], false);
-    let call = call_intrinsic(
-        ctx,
-        rewriter,
-        op,
-        intrinsic_name,
-        func_ty,
-        vec![operands[0]],
-    )?;
+    let call = call_intrinsic(ctx, rewriter, op, intrinsic_name, func_ty, vec![mask])?;
     let result = call.deref(ctx).get_result(0);
     let leader = ExtractValueOp::new(ctx, result, vec![0])
         .map_err(|error| pliron::input_error_noloc!("elect.sync extractvalue: {}", error))?;
@@ -471,6 +1105,11 @@ pub(crate) fn convert_elect_sync_inline(
     op: Ptr<Operation>,
     _operands_info: &OperandsInfo,
 ) -> Result<()> {
+    let opts = lowering_options(ctx);
+    if opts.backend == crate::BackendTarget::Maca {
+        return convert_elect_sync_maca(ctx, rewriter, op);
+    }
+
     use llvm_export::ops::ExtractValueOp;
 
     let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
@@ -479,7 +1118,7 @@ pub(crate) fn convert_elect_sync_inline(
     if operands.len() != 1 {
         return pliron::input_err_noloc!("elect.sync requires 1 operand [mask]");
     }
-    let mask = operands[0];
+    let mask = elect_mask_i32(ctx, rewriter, op, operands[0])?;
 
     // Two register outputs: $0 = leader lane id, $1 = predicate materialized as
     // 0/1; $2 = membermask input. The `.pred p` is scoped to the asm block.
@@ -517,6 +1156,55 @@ pub(crate) fn convert_elect_sync_inline(
         extract_op.get_operation().deref(ctx).get_result(0)
     };
     let is_elected = trunc_to_i1(ctx, rewriter, elected_i32);
+
+    rewriter.replace_operation_with_values(ctx, op, vec![leader, is_elected]);
+    Ok(())
+}
+
+/// Convert `elect.sync` for MXMACA using find-first-set on the mask.
+///
+/// MXMACA has no native `elect.sync` instruction, so we compute the
+/// elected leader as the lowest-numbered lane in the participant mask:
+/// `leader = cttz(mask)`. A lane is elected iff its lane id equals the
+/// leader. This matches `elect.sync` semantics for both full-wave and
+/// subset (partial mask) elections.
+fn convert_elect_sync_maca(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    op: Ptr<Operation>,
+) -> Result<()> {
+    let i32_ty = IntegerType::get(ctx, 32, Signedness::Signless);
+    let i64_ty = IntegerType::get(ctx, 64, Signedness::Signless);
+    let i1_ty = IntegerType::get(ctx, 1, Signedness::Signless);
+
+    let operands: Vec<_> = op.deref(ctx).operands().collect();
+    if operands.len() != 1 {
+        return pliron::input_err_noloc!("elect.sync requires 1 operand [mask]");
+    }
+    let mask = elect_mask_i64(ctx, rewriter, op, operands[0])?;
+
+    // Leader = index of the lowest set bit in the mask: cttz(mask).
+    let zero_undef = create_i1_const(ctx, rewriter, false);
+    let cttz_ty =
+        llvm_types::FuncType::get(ctx, i64_ty.into(), vec![i64_ty.into(), i1_ty.into()], false);
+    let leader_i64 = call_intrinsic(
+        ctx,
+        rewriter,
+        op,
+        "llvm_cttz_i64",
+        cttz_ty,
+        vec![mask, zero_undef],
+    )?;
+    let leader_i64 = leader_i64.deref(ctx).get_result(0);
+    let leader = llvm::TruncOp::new(ctx, leader_i64, i32_ty.into());
+    rewriter.insert_operation(ctx, leader.get_operation());
+    let leader = leader.get_operation().deref(ctx).get_result(0);
+
+    // is_elected = (lane_id == leader)
+    let lane_id = crate::convert::intrinsics::basic::emit_maca_lane_id(ctx, rewriter, op)?;
+    let is_elected = llvm::ICmpOp::new(ctx, ICmpPredicateAttr::EQ, lane_id, leader);
+    rewriter.insert_operation(ctx, is_elected.get_operation());
+    let is_elected = is_elected.get_operation().deref(ctx).get_result(0);
 
     rewriter.replace_operation_with_values(ctx, op, vec![leader, is_elected]);
     Ok(())

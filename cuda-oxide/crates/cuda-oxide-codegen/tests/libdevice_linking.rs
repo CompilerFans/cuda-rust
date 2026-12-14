@@ -252,6 +252,19 @@ fn libdevice_unavailable_hint(error: &CompileError) -> &'static str {
     }
 }
 
+/// libdevice.10.bc ships with the NVIDIA CUDA toolkit; skip when absent.
+fn libdevice_available() -> bool {
+    ["CUDA_TOOLKIT_PATH", "CUDA_HOME"]
+        .into_iter()
+        .filter_map(|var| std::env::var(var).ok())
+        .any(|root| {
+            std::path::Path::new(&root)
+                .join("nvvm/libdevice/libdevice.10.bc")
+                .is_file()
+        })
+        || std::path::Path::new("/usr/local/cuda/nvvm/libdevice/libdevice.10.bc").is_file()
+}
+
 #[test]
 fn self_contained_linking_still_rejects_a_libdevice_kernel() {
     let mut module = CodegenModule::new("sqrt_module").unwrap();
@@ -273,6 +286,12 @@ fn self_contained_linking_still_rejects_a_libdevice_kernel() {
 
 #[test]
 fn libdevice_linking_resolves_a_rust_intrinsic_kernel() {
+    if !libdevice_available() {
+        eprintln!(
+            "skipping libdevice linking test: libdevice.10.bc is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     let mut module = CodegenModule::new("sqrt_module").unwrap();
     build_unary_call_kernel(&mut module, dialect_mir::rust_intrinsics::CALLEE_SQRT_F32);
     let compiler = Compiler::discover().expect("LLVM 21+ llc/opt are installed");
@@ -308,6 +327,12 @@ fn libdevice_linking_resolves_a_rust_intrinsic_kernel() {
 
 #[test]
 fn libdevice_linking_resolves_a_frontend_declared_symbol() {
+    if !libdevice_available() {
+        eprintln!(
+            "skipping libdevice linking test: libdevice.10.bc is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     // `__nv_erff` has no Rust intrinsic and so no placeholder callee. A
     // frontend reaches it by naming the symbol, which is the route the
     // `__nv_` prefix filter admits.
@@ -348,6 +373,12 @@ fn libdevice_linking_resolves_a_frontend_declared_symbol() {
 
 #[test]
 fn libdevice_linking_rejects_a_symbol_libdevice_does_not_define() {
+    if !libdevice_available() {
+        eprintln!(
+            "skipping libdevice linking test: libdevice.10.bc is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     // `__nv_totally_not_real` is shaped like a libdevice entry point but
     // libdevice.10.bc defines no such symbol -- the version-skew case where a
     // frontend targets a newer CUDA toolkit than the installed libdevice.
@@ -423,6 +454,12 @@ fn add_llvm_declaration(module: &mut CodegenModule, name: &str) {
 
 #[test]
 fn libdevice_linking_still_rejects_a_device_extern() {
+    if !libdevice_available() {
+        eprintln!(
+            "skipping libdevice linking test: libdevice.10.bc is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     // The opt-in narrows the rejection to symbols that are not libdevice. A
     // module carrying both kinds must lose only the libdevice one, or
     // `UnsupportedLinking` would stop meaning anything for device externs.
@@ -463,6 +500,12 @@ const LIBDEVICE_UNAVAILABLE_CHECK_RAN: &str = "libdevice-unavailable-check-ran";
 
 #[test]
 fn libdevice_linking_reports_unavailable_when_llvm_link_cannot_run() {
+    if !libdevice_available() {
+        eprintln!(
+            "skipping libdevice linking test: libdevice.10.bc is not available (needs a CUDA toolkit)"
+        );
+        return;
+    }
     // `Toolchain::discover()` reads `CUDA_OXIDE_LLVM_LINK` straight from the
     // process environment (`llvm_tools::resolve_sibling_tool`), and `cargo
     // test` runs every test in this binary concurrently by default. Every

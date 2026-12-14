@@ -4152,10 +4152,11 @@ mir.func @ballot_and_atomics: builtin.function <(mir.slice <builtin.fp32 ,mutabl
 
   ^post_init():
     nvvm.barrier0 () [] []: <() -> ()>;
-    full_mask = mir.constant () [] [value: builtin.integer <4294967295: ui32>]: <() -> (builtin.integer ui32)>;
+    full_mask = mir.constant () [] [value: builtin.integer <18446744073709551615: ui64>]: <() -> (builtin.integer ui64)>;
     pred_true = mir.constant () [] [value: builtin.integer <1: i1>]: <() -> (builtin.integer i1)>;
-    bmask = nvvm.vote_sync_ballot (full_mask, pred_true) [] []: <(builtin.integer ui32, builtin.integer i1) -> (builtin.integer ui32)>;
-    rsum = nvvm.redux_sync_add (full_mask, bmask) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
+    bmask = nvvm.vote_sync_ballot (full_mask, pred_true) [] []: <(builtin.integer ui64, builtin.integer i1) -> (builtin.integer ui64)>;
+    bmask32 = mir.cast (bmask) [] [cast_kind: mir.cast_kind IntToInt]: <(builtin.integer ui64) -> (builtin.integer ui32)>;
+    rsum = nvvm.redux_sync_add (full_mask, bmask32) [] []: <(builtin.integer ui64, builtin.integer ui32) -> (builtin.integer ui32)>;
     c7_u64 = mir.constant () [] [value: builtin.integer <7: ui64>]: <() -> (builtin.integer ui64)>;
     bin_idx = mir.bitand (tid, c7_u64) [] []: <(builtin.integer ui64, builtin.integer ui64) -> (builtin.integer ui64)>;
     sh1 = mir.shared_alloc () [] [elem_type: builtin.type builtin.integer ui32, size: builtin.integer <8: i64>, alloc_key: builtin.string "HIST", source_name: builtin.string "k::HIST"]: <() -> (mir.ptr <builtin.integer ui32,mutable:true,addrspace:3,kind:Erased>)>;
@@ -4261,10 +4262,10 @@ mir.func @ballot_and_atomics: builtin.function <(mir.slice <builtin.fp32 ,mutabl
         lean_exporter::runner::check_generated_lean(&bad_mixed_lean, &lean_dir)
             .expect_err("Lean 4 must reject mixed atomic + non-atomic store on done[0]");
 
-        // Lean negative 3: full-warp `nvvm.vote_sync_ballot(0xFFFF_FFFF, ...)` inside `if tid < 8` fails `UniformBarriers`!
+        // Lean negative 3: full-warp `nvvm.vote_sync_ballot(0xFFFF_FFFF_FFFF_FFFF, ...)` inside `if tid < 8` fails `UniformBarriers`!
         let bad_div_vote = valid_mir.replacen(
             "    nvvm.atomic_store (z32, sh_init_p)",
-            "    fmask0 = mir.constant () [] [value: builtin.integer <4294967295: ui32>]: <() -> (builtin.integer ui32)>;\n    p0 = mir.constant () [] [value: builtin.integer <1: i1>]: <() -> (builtin.integer i1)>;\n    _bad_v = nvvm.vote_sync_ballot (fmask0, p0) [] []: <(builtin.integer ui32, builtin.integer i1) -> (builtin.integer ui32)>;\n    nvvm.atomic_store (z32, sh_init_p)",
+            "    fmask0 = mir.constant () [] [value: builtin.integer <18446744073709551615: ui64>]: <() -> (builtin.integer ui64)>;\n    p0 = mir.constant () [] [value: builtin.integer <1: i1>]: <() -> (builtin.integer i1)>;\n    _bad_v = nvvm.vote_sync_ballot (fmask0, p0) [] []: <(builtin.integer ui64, builtin.integer i1) -> (builtin.integer ui64)>;\n    nvvm.atomic_store (z32, sh_init_p)",
             1,
         );
         let bad_vote_lean =
@@ -4299,7 +4300,7 @@ builtin.module @warp_sync_stage {
         gdim = nvvm.read_ptx_sreg_nctaid_x () [] []: <() -> (builtin.integer ui32)>;
         c32 = mir.constant () [] [value: builtin.integer <32: ui32>]: <() -> (builtin.integer ui32)>;
         c1 = mir.constant () [] [value: builtin.integer <1: ui32>]: <() -> (builtin.integer ui32)>;
-        full_mask = mir.constant () [] [value: builtin.integer <4294967295: ui32>]: <() -> (builtin.integer ui32)>;
+        full_mask = mir.constant () [] [value: builtin.integer <18446744073709551615: ui64>]: <() -> (builtin.integer ui64)>;
         w = mir.div (tid, c32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
         lane = mir.rem (tid, c32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
         lane_next = mir.add (lane, c1) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
@@ -4314,7 +4315,7 @@ builtin.module @warp_sync_stage {
         mir.goto () [^sync] []: <() -> ()>
 
       ^sync():
-        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui32) -> ()>;
+        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui64) -> ()>;
         mir.goto () [^read] []: <() -> ()>
 
       ^read():
@@ -4337,7 +4338,7 @@ builtin.module @warp_sync_stage {
 
         // Negative 1: dropping `nvvm.bar_warp_sync` creates an intra-warp race on `lane ^ 1`.
         let no_sync_mir = valid_mir.replace(
-            "        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui32) -> ()>;\n",
+            "        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui64) -> ()>;\n",
             "",
         );
         let no_sync_lean = export_named_source(&no_sync_mir, "warp_sync_transpose_k")
@@ -4346,10 +4347,10 @@ builtin.module @warp_sync_stage {
             .expect_err("intra-warp peer read without nvvm.bar_warp_sync must fail in Lean 4");
 
         // Negative 2: partial mask `0x0000_ffff` (`65535`) is derived as `(.syncWarp false)` inside Lean and fails `UniformBarriers`.
-        let partial_mask_mir = valid_mir.replace("<4294967295: ui32>", "<65535: ui32>");
+        let partial_mask_mir = valid_mir.replace("<18446744073709551615: ui64>", "<65535: ui64>");
         let partial_mask_lean = export_named_source(&partial_mask_mir, "warp_sync_transpose_k")
             .expect("exports partial warp sync mask");
-        assert!(partial_mask_lean.contains("(.constInt 32 65535)"));
+        assert!(partial_mask_lean.contains("(.constInt 64 65535)"));
         lean_exporter::runner::check_generated_lean(&partial_mask_lean, &lean_dir)
             .expect_err("partial-mask nvvm.bar_warp_sync must fail UniformBarriers in Lean 4");
 
@@ -4378,7 +4379,7 @@ builtin.module @tma_s2g_stage {
         c32 = mir.constant () [] [value: builtin.integer <32: ui32>]: <() -> (builtin.integer ui32)>;
         c0_u32 = mir.constant () [] [value: builtin.integer <0: ui32>]: <() -> (builtin.integer ui32)>;
         c0_i32 = mir.constant () [] [value: builtin.integer <0: si32>]: <() -> (builtin.integer si32)>;
-        full_mask = mir.constant () [] [value: builtin.integer <4294967295: ui32>]: <() -> (builtin.integer ui32)>;
+        full_mask = mir.constant () [] [value: builtin.integer <18446744073709551615: ui64>]: <() -> (builtin.integer ui64)>;
         w = mir.div (tid, c32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
         lane = mir.rem (tid, c32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
         w_base32 = mir.mul (w, c32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer ui32)>;
@@ -4388,7 +4389,7 @@ builtin.module @tma_s2g_stage {
         wptr = mir.ptr_offset (s_raw, tid64) [] []: <(mir.ptr <builtin.integer ui32, mutable:true, addrspace:3, kind:Erased>, builtin.integer ui64) -> (mir.ptr <builtin.integer ui32, mutable:true, addrspace:3, kind:Erased>)>;
         mir.store (wptr, tid) [] []: <(mir.ptr <builtin.integer ui32, mutable:true, addrspace:3, kind:Erased>, builtin.integer ui32) -> ()>;
         nvvm.fence_proxy_async_shared_cta () [] []: <() -> ()>;
-        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui32) -> ()>;
+        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui64) -> ()>;
         is_lane0 = mir.eq (lane, c0_u32) [] []: <(builtin.integer ui32, builtin.integer ui32) -> (builtin.integer i1)>;
         mir.cond_br (is_lane0) [^issue_s2g, ^after_s2g] [builtin_operand_segment_sizes: builtin.operand_segment_sizes [1, 0, 0]]: <(builtin.integer i1) -> ()>
 
@@ -4491,7 +4492,7 @@ builtin.module @tma_s2g_stage {
         // groups) before draining to `0` at return must fail in Lean 4 (the short-K Tray 0 race!).
         let premature_overwrite = valid_s2g_mir.replace(
             "        nvvm.cp_async_bulk_wait_group_read (c0_u32) [] []: <(builtin.integer ui32) -> ()>;\n        mir.goto () [^after_s2g] []: <() -> ()>\n\n      ^after_s2g():\n        mir.return () [] []: <() -> ()>",
-            "        c1_u32 = mir.constant () [] [value: builtin.integer <1: ui32>]: <() -> (builtin.integer ui32)>;\n        nvvm.cp_async_bulk_wait_group_read (c1_u32) [] []: <(builtin.integer ui32) -> ()>;\n        mir.goto () [^reuse_epi] []: <() -> ()>\n\n      ^reuse_epi():\n        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui32) -> ()>;\n        mir.store (wptr, tid) [] []: <(mir.ptr <builtin.integer ui32, mutable:true, addrspace:3, kind:Erased>, builtin.integer ui32) -> ()>;\n        nvvm.fence_proxy_async_shared_cta () [] []: <() -> ()>;\n        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui32) -> ()>;\n        mir.cond_br (is_lane0) [^drain_s2g, ^after_s2g] [builtin_operand_segment_sizes: builtin.operand_segment_sizes [1, 0, 0]]: <(builtin.integer i1) -> ()>\n\n      ^drain_s2g():\n        nvvm.cp_async_bulk_wait_group_read (c0_u32) [] []: <(builtin.integer ui32) -> ()>;\n        mir.goto () [^after_s2g] []: <() -> ()>\n\n      ^after_s2g():\n        mir.return () [] []: <() -> ()>",
+            "        c1_u32 = mir.constant () [] [value: builtin.integer <1: ui32>]: <() -> (builtin.integer ui32)>;\n        nvvm.cp_async_bulk_wait_group_read (c1_u32) [] []: <(builtin.integer ui32) -> ()>;\n        mir.goto () [^reuse_epi] []: <() -> ()>\n\n      ^reuse_epi():\n        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui64) -> ()>;\n        mir.store (wptr, tid) [] []: <(mir.ptr <builtin.integer ui32, mutable:true, addrspace:3, kind:Erased>, builtin.integer ui32) -> ()>;\n        nvvm.fence_proxy_async_shared_cta () [] []: <() -> ()>;\n        nvvm.bar_warp_sync (full_mask) [] []: <(builtin.integer ui64) -> ()>;\n        mir.cond_br (is_lane0) [^drain_s2g, ^after_s2g] [builtin_operand_segment_sizes: builtin.operand_segment_sizes [1, 0, 0]]: <(builtin.integer i1) -> ()>\n\n      ^drain_s2g():\n        nvvm.cp_async_bulk_wait_group_read (c0_u32) [] []: <(builtin.integer ui32) -> ()>;\n        mir.goto () [^after_s2g] []: <() -> ()>\n\n      ^after_s2g():\n        mir.return () [] []: <() -> ()>",
         );
         let premature_overwrite_lean =
             export_named_source(&premature_overwrite, "tma_s2g_epilogue_k")

@@ -10,6 +10,7 @@ target/
 .vscode/*
 !.vscode/settings.json
 .claude/
+.omc/
 .codex/
 .codex-work/
 .agents/

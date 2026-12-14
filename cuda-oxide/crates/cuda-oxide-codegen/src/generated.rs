@@ -470,7 +470,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestAway,
                 saturation: None,
-                marker: "v1:i0368",
+                marker: "v2:i0368",
                 id: "cvt_rna_tf32_f32",
                 minimum_ptx: 70,
                 minimum_sm: 80,
@@ -478,7 +478,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestAway,
                 saturation: Satfinite,
-                marker: "v1:i0369",
+                marker: "v2:i0369",
                 id: "cvt_rna_satfinite_tf32_f32",
                 minimum_ptx: 81,
                 minimum_sm: 80,
@@ -486,7 +486,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestEven,
                 saturation: None,
-                marker: "v1:i0370",
+                marker: "v2:i0370",
                 id: "cvt_rn_tf32_f32",
                 minimum_ptx: 78,
                 minimum_sm: 90,
@@ -494,7 +494,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestEven,
                 saturation: Relu,
-                marker: "v1:i0371",
+                marker: "v2:i0371",
                 id: "cvt_rn_relu_tf32_f32",
                 minimum_ptx: 78,
                 minimum_sm: 90,
@@ -502,7 +502,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestEven,
                 saturation: Satfinite,
-                marker: "v1:i0372",
+                marker: "v2:i0372",
                 id: "cvt_rn_satfinite_tf32_f32",
                 minimum_ptx: 86,
                 minimum_sm: 100,
@@ -510,7 +510,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: NearestEven,
                 saturation: ReluSatfinite,
-                marker: "v1:i0373",
+                marker: "v2:i0373",
                 id: "cvt_rn_relu_satfinite_tf32_f32",
                 minimum_ptx: 86,
                 minimum_sm: 100,
@@ -518,7 +518,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: TowardZero,
                 saturation: None,
-                marker: "v1:i0374",
+                marker: "v2:i0374",
                 id: "cvt_rz_tf32_f32",
                 minimum_ptx: 78,
                 minimum_sm: 90,
@@ -526,7 +526,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: TowardZero,
                 saturation: Relu,
-                marker: "v1:i0375",
+                marker: "v2:i0375",
                 id: "cvt_rz_relu_tf32_f32",
                 minimum_ptx: 78,
                 minimum_sm: 90,
@@ -534,7 +534,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: TowardZero,
                 saturation: Satfinite,
-                marker: "v1:i0376",
+                marker: "v2:i0376",
                 id: "cvt_rz_satfinite_tf32_f32",
                 minimum_ptx: 86,
                 minimum_sm: 100,
@@ -542,7 +542,7 @@ mod tests {
             ScalarConversionCase {
                 rounding: TowardZero,
                 saturation: ReluSatfinite,
-                marker: "v1:i0377",
+                marker: "v2:i0377",
                 id: "cvt_rz_relu_satfinite_tf32_f32",
                 minimum_ptx: 86,
                 minimum_sm: 100,
@@ -628,15 +628,15 @@ mod tests {
     fn required_markers_are_recursive_and_deduplicated() {
         let mut ctx = Context::new();
         register_dialects(&mut ctx);
-        let first = generated_tid_x_op(&mut ctx, Some("v1:i0001"));
-        let second = generated_tid_x_op(&mut ctx, Some("v1:i0001"));
+        let first = generated_tid_x_op(&mut ctx, Some("v2:i0001"));
+        let second = generated_tid_x_op(&mut ctx, Some("v2:i0001"));
         let module = generated_test_module(&mut ctx, &[first, second]);
 
         let requirements =
             collect_generated_intrinsic_requirements(&ctx, module, GeneratedMarkerPolicy::Required)
                 .unwrap();
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0001");
+        assert_eq!(requirements.targets[0].marker, "v2:i0001");
         assert_eq!(requirements.targets[0].id, "thread_idx_x");
     }
 
@@ -655,7 +655,7 @@ mod tests {
         let requirements =
             collect_generated_intrinsic_requirements(&ctx, op, GeneratedMarkerPolicy::Optional)
                 .unwrap();
-        assert_eq!(requirements.targets[0].marker, "v1:i0001");
+        assert_eq!(requirements.targets[0].marker, "v2:i0001");
     }
 
     #[test]
@@ -678,7 +678,7 @@ mod tests {
         .to_string();
         assert!(error.contains("has a non-string"), "{error}");
 
-        let unknown = generated_tid_x_op(&mut ctx, Some("v1:i9999"));
+        let unknown = generated_tid_x_op(&mut ctx, Some("v2:i9999"));
         let error = collect_generated_intrinsic_requirements(
             &ctx,
             unknown,
@@ -686,9 +686,9 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(error.contains("unknown generated-intrinsic marker `v1:i9999`"));
+        assert!(error.contains("unknown generated-intrinsic marker `v2:i9999`"));
 
-        let mismatch = generated_tid_x_op(&mut ctx, Some("v1:i0002"));
+        let mismatch = generated_tid_x_op(&mut ctx, Some("v2:i0002"));
         let error = collect_generated_intrinsic_requirements(
             &ctx,
             mismatch,
@@ -696,7 +696,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(error.contains("marker `v1:i0002` belongs to `nvvm.read_ptx_sreg_ctaid_x`"));
+        assert!(error.contains("marker `v2:i0002` belongs to `nvvm.read_ptx_sreg_ctaid_x`"));
         assert!(error.contains("not `nvvm.read_ptx_sreg_tid_x`"));
     }
 
@@ -733,7 +733,7 @@ mod tests {
 
         op.deref_mut(&ctx).attributes.set(
             Identifier::try_from(GENERATED_INTRINSIC_MARKER_ATTR).unwrap(),
-            StringAttr::new("v1:i0013".to_string()),
+            StringAttr::new("v2:i0013".to_string()),
         );
         let error =
             collect_generated_intrinsic_requirements(&ctx, op, GeneratedMarkerPolicy::Required)
@@ -764,7 +764,7 @@ mod tests {
         let pointer = block.deref(&ctx).get_argument(0);
         let cases = [
             (
-                "v1:i0378",
+                "v2:i0378",
                 "ldmatrix_m16n16_x1_trans_b8",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X1,
@@ -772,7 +772,7 @@ mod tests {
                 LdmatrixElementAttr::B8,
             ),
             (
-                "v1:i0379",
+                "v2:i0379",
                 "ldmatrix_m16n16_x1_trans_b8x16_b4x16_p64",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X1,
@@ -780,7 +780,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B4x16P64,
             ),
             (
-                "v1:i0380",
+                "v2:i0380",
                 "ldmatrix_m16n16_x1_trans_b8x16_b6x16_p32",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X1,
@@ -788,7 +788,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B6x16P32,
             ),
             (
-                "v1:i0381",
+                "v2:i0381",
                 "ldmatrix_m16n16_x2_trans_b8",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X2,
@@ -796,7 +796,7 @@ mod tests {
                 LdmatrixElementAttr::B8,
             ),
             (
-                "v1:i0382",
+                "v2:i0382",
                 "ldmatrix_m16n16_x2_trans_b8x16_b4x16_p64",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X2,
@@ -804,7 +804,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B4x16P64,
             ),
             (
-                "v1:i0383",
+                "v2:i0383",
                 "ldmatrix_m16n16_x2_trans_b8x16_b6x16_p32",
                 LdmatrixShapeAttr::M16n16,
                 LdmatrixMultiplicityAttr::X2,
@@ -812,7 +812,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B6x16P32,
             ),
             (
-                "v1:i0384",
+                "v2:i0384",
                 "ldmatrix_m8n16_x1_b8x16_b4x16_p64",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X1,
@@ -820,7 +820,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B4x16P64,
             ),
             (
-                "v1:i0385",
+                "v2:i0385",
                 "ldmatrix_m8n16_x1_b8x16_b6x16_p32",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X1,
@@ -828,7 +828,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B6x16P32,
             ),
             (
-                "v1:i0386",
+                "v2:i0386",
                 "ldmatrix_m8n16_x2_b8x16_b4x16_p64",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X2,
@@ -836,7 +836,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B4x16P64,
             ),
             (
-                "v1:i0387",
+                "v2:i0387",
                 "ldmatrix_m8n16_x2_b8x16_b6x16_p32",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X2,
@@ -844,7 +844,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B6x16P32,
             ),
             (
-                "v1:i0388",
+                "v2:i0388",
                 "ldmatrix_m8n16_x4_b8x16_b4x16_p64",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X4,
@@ -852,7 +852,7 @@ mod tests {
                 LdmatrixElementAttr::B8x16B4x16P64,
             ),
             (
-                "v1:i0389",
+                "v2:i0389",
                 "ldmatrix_m8n16_x4_b8x16_b6x16_p32",
                 LdmatrixShapeAttr::M8n16,
                 LdmatrixMultiplicityAttr::X4,
@@ -944,7 +944,7 @@ mod tests {
         );
         wrong_marker.deref_mut(&ctx).attributes.set(
             Identifier::try_from(GENERATED_INTRINSIC_MARKER_ATTR).unwrap(),
-            StringAttr::new("v1:i0379".to_string()),
+            StringAttr::new("v2:i0379".to_string()),
         );
         let error = collect_generated_intrinsic_requirements(
             &ctx,
@@ -1122,11 +1122,11 @@ mod tests {
             collect_generated_intrinsic_requirements(&ctx, bf16, GeneratedMarkerPolicy::Optional)
                 .unwrap();
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0105");
+        assert_eq!(requirements.targets[0].marker, "v2:i0105");
 
         bf16.deref_mut(&ctx).attributes.set(
             Identifier::try_from(GENERATED_INTRINSIC_MARKER_ATTR).unwrap(),
-            StringAttr::new("v1:i0106".to_string()),
+            StringAttr::new("v2:i0106".to_string()),
         );
         let error =
             collect_generated_intrinsic_requirements(&ctx, bf16, GeneratedMarkerPolicy::Required)
@@ -1141,13 +1141,13 @@ mod tests {
             &mut ctx,
             RegisterMmaElementAttr::F16,
             true,
-            Some("v1:i0106"),
+            Some("v2:i0106"),
         );
         let requirements =
             collect_generated_intrinsic_requirements(&ctx, f16, GeneratedMarkerPolicy::Required)
                 .unwrap();
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0106");
+        assert_eq!(requirements.targets[0].marker, "v2:i0106");
 
         let crossed = register_mma(&mut ctx, RegisterMmaElementAttr::F16, true, None);
         RegisterMmaOp::new(crossed)
@@ -1249,12 +1249,12 @@ mod tests {
             RegisterMmaElementAttr::S8,
             RegisterMmaElementAttr::U8,
             RegisterMmaOverflowAttr::Satfinite,
-            "v1:i0118",
+            "v2:i0118",
         );
         require_marker(
             &ctx,
             k16_satfinite,
-            "v1:i0118",
+            "v2:i0118",
             "mma_m16n8k16_s32_s8_u8_satfinite",
         );
 
@@ -1264,9 +1264,9 @@ mod tests {
             RegisterMmaElementAttr::U8,
             RegisterMmaElementAttr::S8,
             RegisterMmaOverflowAttr::Wrapping,
-            "v1:i0116",
+            "v2:i0116",
         );
-        require_marker(&ctx, k32_wrapping, "v1:i0116", "mma_m16n8k32_s32_u8_s8");
+        require_marker(&ctx, k32_wrapping, "v2:i0116", "mma_m16n8k32_s32_u8_s8");
 
         let wrong_signedness = register_mma(
             &mut ctx,
@@ -1274,7 +1274,7 @@ mod tests {
             RegisterMmaElementAttr::U8,
             RegisterMmaElementAttr::U8,
             RegisterMmaOverflowAttr::Satfinite,
-            "v1:i0118",
+            "v2:i0118",
         );
         reject_marker(&ctx, wrong_signedness);
 
@@ -1284,7 +1284,7 @@ mod tests {
             RegisterMmaElementAttr::S8,
             RegisterMmaElementAttr::U8,
             RegisterMmaOverflowAttr::Wrapping,
-            "v1:i0118",
+            "v2:i0118",
         );
         reject_marker(&ctx, wrong_overflow);
 
@@ -1294,7 +1294,7 @@ mod tests {
             RegisterMmaElementAttr::S8,
             RegisterMmaElementAttr::U8,
             RegisterMmaOverflowAttr::Satfinite,
-            "v1:i0118",
+            "v2:i0118",
         );
         reject_marker(&ctx, wrong_shape);
     }
@@ -1362,37 +1362,37 @@ mod tests {
             (
                 RegisterMmaShapeAttr::M8n8k128,
                 RegisterMmaOperationAttr::XorPopc,
-                "v1:i0157",
+                "v2:i0157",
                 "mma_m8n8k128_s32_b1_xor_popc",
             ),
             (
                 RegisterMmaShapeAttr::M16n8k128,
                 RegisterMmaOperationAttr::XorPopc,
-                "v1:i0158",
+                "v2:i0158",
                 "mma_m16n8k128_s32_b1_xor_popc",
             ),
             (
                 RegisterMmaShapeAttr::M16n8k256,
                 RegisterMmaOperationAttr::XorPopc,
-                "v1:i0159",
+                "v2:i0159",
                 "mma_m16n8k256_s32_b1_xor_popc",
             ),
             (
                 RegisterMmaShapeAttr::M8n8k128,
                 RegisterMmaOperationAttr::AndPopc,
-                "v1:i0160",
+                "v2:i0160",
                 "mma_m8n8k128_s32_b1_and_popc",
             ),
             (
                 RegisterMmaShapeAttr::M16n8k128,
                 RegisterMmaOperationAttr::AndPopc,
-                "v1:i0161",
+                "v2:i0161",
                 "mma_m16n8k128_s32_b1_and_popc",
             ),
             (
                 RegisterMmaShapeAttr::M16n8k256,
                 RegisterMmaOperationAttr::AndPopc,
-                "v1:i0162",
+                "v2:i0162",
                 "mma_m16n8k256_s32_b1_and_popc",
             ),
         ] {
@@ -1410,9 +1410,9 @@ mod tests {
                 &mut ctx,
                 RegisterMmaShapeAttr::M8n8k128,
                 Some(RegisterMmaOperationAttr::AndPopc),
-                "v1:i0157",
+                "v2:i0157",
             ),
-            register_mma(&mut ctx, RegisterMmaShapeAttr::M8n8k128, None, "v1:i0157"),
+            register_mma(&mut ctx, RegisterMmaShapeAttr::M8n8k128, None, "v2:i0157"),
         ] {
             let error =
                 collect_generated_intrinsic_requirements(&ctx, op, GeneratedMarkerPolicy::Required)
@@ -1544,7 +1544,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0163",
+                "v2:i0163",
                 "mma_sp_m16n8k32_s32_s8",
             ),
             (
@@ -1552,7 +1552,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0164",
+                "v2:i0164",
                 "mma_sp_m16n8k32_s32_s8_u8",
             ),
             (
@@ -1560,7 +1560,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0165",
+                "v2:i0165",
                 "mma_sp_m16n8k32_s32_u8",
             ),
             (
@@ -1568,7 +1568,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0166",
+                "v2:i0166",
                 "mma_sp_m16n8k32_s32_u8_s8",
             ),
             (
@@ -1576,7 +1576,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0167",
+                "v2:i0167",
                 "mma_sp_m16n8k32_s32_s8_satfinite",
             ),
             (
@@ -1584,7 +1584,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0168",
+                "v2:i0168",
                 "mma_sp_m16n8k32_s32_s8_u8_satfinite",
             ),
             (
@@ -1592,7 +1592,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0169",
+                "v2:i0169",
                 "mma_sp_m16n8k32_s32_u8_satfinite",
             ),
             (
@@ -1600,7 +1600,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Standard,
-                "v1:i0170",
+                "v2:i0170",
                 "mma_sp_m16n8k32_s32_u8_s8_satfinite",
             ),
             (
@@ -1608,7 +1608,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0171",
+                "v2:i0171",
                 "mma_sp_ordered_metadata_m16n8k32_s32_s8",
             ),
             (
@@ -1616,7 +1616,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0172",
+                "v2:i0172",
                 "mma_sp_ordered_metadata_m16n8k32_s32_s8_u8",
             ),
             (
@@ -1624,7 +1624,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0173",
+                "v2:i0173",
                 "mma_sp_ordered_metadata_m16n8k32_s32_u8",
             ),
             (
@@ -1632,7 +1632,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Wrapping,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0174",
+                "v2:i0174",
                 "mma_sp_ordered_metadata_m16n8k32_s32_u8_s8",
             ),
             (
@@ -1640,7 +1640,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0175",
+                "v2:i0175",
                 "mma_sp_ordered_metadata_m16n8k32_s32_s8_satfinite",
             ),
             (
@@ -1648,7 +1648,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0176",
+                "v2:i0176",
                 "mma_sp_ordered_metadata_m16n8k32_s32_s8_u8_satfinite",
             ),
             (
@@ -1656,7 +1656,7 @@ mod tests {
                 SparseMmaElementAttr::U8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0177",
+                "v2:i0177",
                 "mma_sp_ordered_metadata_m16n8k32_s32_u8_satfinite",
             ),
             (
@@ -1664,7 +1664,7 @@ mod tests {
                 SparseMmaElementAttr::S8,
                 SparseMmaOverflowAttr::Satfinite,
                 SparseMmaMetadataAttr::Ordered,
-                "v1:i0178",
+                "v2:i0178",
                 "mma_sp_ordered_metadata_m16n8k32_s32_u8_s8_satfinite",
             ),
         ] {
@@ -1694,7 +1694,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0170");
+        assert_eq!(requirements.targets[0].marker, "v2:i0170");
 
         let wrong_element = sparse_mma(
             &mut ctx,
@@ -1702,7 +1702,7 @@ mod tests {
             SparseMmaElementAttr::U8,
             SparseMmaOverflowAttr::Wrapping,
             SparseMmaMetadataAttr::Standard,
-            Some("v1:i0163"),
+            Some("v2:i0163"),
         );
         reject_marker(&ctx, wrong_element);
 
@@ -1712,7 +1712,7 @@ mod tests {
             SparseMmaElementAttr::S8,
             SparseMmaOverflowAttr::Satfinite,
             SparseMmaMetadataAttr::Standard,
-            Some("v1:i0163"),
+            Some("v2:i0163"),
         );
         reject_marker(&ctx, wrong_overflow);
 
@@ -1722,7 +1722,7 @@ mod tests {
             SparseMmaElementAttr::S8,
             SparseMmaOverflowAttr::Wrapping,
             SparseMmaMetadataAttr::Standard,
-            Some("v1:i0171"),
+            Some("v2:i0171"),
         );
         reject_marker(&ctx, standard_with_ordered_marker);
 
@@ -1732,7 +1732,7 @@ mod tests {
             SparseMmaElementAttr::S8,
             SparseMmaOverflowAttr::Wrapping,
             SparseMmaMetadataAttr::Ordered,
-            Some("v1:i0163"),
+            Some("v2:i0163"),
         );
         reject_marker(&ctx, ordered_with_standard_marker);
 
@@ -1742,7 +1742,7 @@ mod tests {
             SparseMmaElementAttr::S8,
             SparseMmaOverflowAttr::Wrapping,
             SparseMmaMetadataAttr::Standard,
-            Some("v1:i0163"),
+            Some("v2:i0163"),
         );
         SparseMmaOp::new(wrong_layout)
             .set_attr_nvvm_sparse_mma_b_layout(&ctx, SparseMmaLayoutAttr::Row);
@@ -1754,7 +1754,7 @@ mod tests {
             SparseMmaElementAttr::S8,
             SparseMmaOverflowAttr::Wrapping,
             SparseMmaMetadataAttr::Standard,
-            Some("v1:i0116"),
+            Some("v2:i0116"),
         );
         let error = collect_generated_intrinsic_requirements(
             &ctx,
@@ -1764,7 +1764,7 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(error.contains("belongs to `nvvm.register_mma`"), "{error}");
-        let dense_with_sparse_marker = dense_mma_with_sparse_marker(&mut ctx, "v1:i0163");
+        let dense_with_sparse_marker = dense_mma_with_sparse_marker(&mut ctx, "v2:i0163");
         let error = collect_generated_intrinsic_requirements(
             &ctx,
             dense_with_sparse_marker,
@@ -1782,22 +1782,22 @@ mod tests {
         };
 
         for (marker, minimum_ptx) in [
-            ("v1:i0163", 71),
-            ("v1:i0164", 71),
-            ("v1:i0165", 71),
-            ("v1:i0166", 71),
-            ("v1:i0167", 71),
-            ("v1:i0168", 71),
-            ("v1:i0169", 71),
-            ("v1:i0170", 71),
-            ("v1:i0171", 85),
-            ("v1:i0172", 85),
-            ("v1:i0173", 85),
-            ("v1:i0174", 85),
-            ("v1:i0175", 85),
-            ("v1:i0176", 85),
-            ("v1:i0177", 85),
-            ("v1:i0178", 85),
+            ("v2:i0163", 71),
+            ("v2:i0164", 71),
+            ("v2:i0165", 71),
+            ("v2:i0166", 71),
+            ("v2:i0167", 71),
+            ("v2:i0168", 71),
+            ("v2:i0169", 71),
+            ("v2:i0170", 71),
+            ("v2:i0171", 85),
+            ("v2:i0172", 85),
+            ("v2:i0173", 85),
+            ("v2:i0174", 85),
+            ("v2:i0175", 85),
+            ("v2:i0176", 85),
+            ("v2:i0177", 85),
+            ("v2:i0178", 85),
         ] {
             let target = generated_intrinsic_target_by_marker(marker).unwrap();
             for backend in [
@@ -1822,9 +1822,9 @@ mod tests {
         };
 
         for marker in [
-            "v1:i0108", "v1:i0110", "v1:i0111", "v1:i0112", "v1:i0113", "v1:i0114", "v1:i0115",
-            "v1:i0116", "v1:i0117", "v1:i0118", "v1:i0119", "v1:i0120", "v1:i0121", "v1:i0122",
-            "v1:i0123", "v1:i0124",
+            "v2:i0108", "v2:i0110", "v2:i0111", "v2:i0112", "v2:i0113", "v2:i0114", "v2:i0115",
+            "v2:i0116", "v2:i0117", "v2:i0118", "v2:i0119", "v2:i0120", "v2:i0121", "v2:i0122",
+            "v2:i0123", "v2:i0124",
         ] {
             let target = generated_intrinsic_target_by_marker(marker).unwrap();
             for backend in [
@@ -1886,7 +1886,7 @@ mod tests {
             &mut ctx,
             ScalarConversionRoundingAttr::NearestAway,
             ScalarConversionSaturationAttr::None,
-            Some("v1:i0369"),
+            Some("v2:i0369"),
         );
         let error = collect_generated_intrinsic_requirements(
             &ctx,
@@ -1952,7 +1952,7 @@ mod tests {
             collect_generated_intrinsic_requirements(&ctx, exact, GeneratedMarkerPolicy::Optional)
                 .unwrap();
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0562");
+        assert_eq!(requirements.targets[0].marker, "v2:i0562");
         assert_eq!(requirements.targets[0].id, "min_xorsign_abs_f32");
 
         let adjacent = ExtendedMinMaxOp::build(
@@ -1989,7 +1989,7 @@ mod tests {
         );
         wrong_marker.deref_mut(&ctx).attributes.set(
             Identifier::try_from(GENERATED_INTRINSIC_MARKER_ATTR).unwrap(),
-            StringAttr::new("v1:i0559".to_string()),
+            StringAttr::new("v2:i0559".to_string()),
         );
         let error = collect_generated_intrinsic_requirements(
             &ctx,
@@ -2061,7 +2061,7 @@ mod tests {
                 .unwrap();
 
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0277");
+        assert_eq!(requirements.targets[0].marker, "v2:i0277");
         assert_eq!(requirements.targets[0].id, "barrier_cluster_arrive");
         assert_eq!(
             requirements
@@ -2084,7 +2084,7 @@ mod tests {
                 .unwrap();
 
         assert_eq!(requirements.targets.len(), 1);
-        assert_eq!(requirements.targets[0].marker, "v1:i0279");
+        assert_eq!(requirements.targets[0].marker, "v2:i0279");
         assert_eq!(requirements.targets[0].id, "barrier_cluster_arrive_relaxed");
         assert_eq!(
             requirements
@@ -2104,7 +2104,7 @@ mod tests {
         let op = ClusterBarrierOp::build(&mut ctx, ClusterBarrierModeAttr::Arrive);
         op.deref_mut(&ctx).attributes.set(
             Identifier::try_from(GENERATED_INTRINSIC_MARKER_ATTR).unwrap(),
-            StringAttr::new("v1:i0279".to_string()),
+            StringAttr::new("v2:i0279".to_string()),
         );
 
         let error =
@@ -2122,7 +2122,7 @@ mod tests {
         let target = generated_intrinsic_targets()
             .find(|target| target.id == "tcgen05_mma_shared")
             .expect("generated tcgen05 shared MMA target");
-        assert_eq!(target.marker, "v1:i0763");
+        assert_eq!(target.marker, "v2:i0763");
 
         let mut ctx = Context::new();
         register_dialects(&mut ctx);

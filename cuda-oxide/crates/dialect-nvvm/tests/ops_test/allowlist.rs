@@ -47,6 +47,10 @@ fn handwritten_ops_match_reviewed_allowlist() {
         ("debug.rs", "AssertFailOp"),
         ("debug.rs", "VprintfOp"),
         ("grid.rs", "GridSyncOp"),
+        // MXMACA native Wave64 MMA extension (hand-written).
+        ("maca_mma.rs", "MmaM16N16K16F32Bf16Op"),
+        ("maca_mma.rs", "MmaM16N16K16F32F16Op"),
+        ("maca_mma.rs", "MmaM16N16K16I32I8Op"),
         // Address-domain conversions are handwritten, like the CTA CVTA.
         ("memory.rs", "CvtaGenericToClusterSharedOffsetOp"),
         ("memory.rs", "CvtaGenericToSharedOffsetOp"),

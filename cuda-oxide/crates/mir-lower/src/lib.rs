@@ -137,6 +137,7 @@ mod wgmma_deferred_accumulator;
 use rustc_hash::FxHashMap;
 
 use pliron::{
+    builtin::op_interfaces::SymbolOpInterface,
     builtin::types::{IntegerType, Signedness},
     common_traits::Verify,
     context::{Context, Ptr},
@@ -144,6 +145,7 @@ use pliron::{
         DialectConversion, DialectConversionRewriter, OperandsInfo, apply_dialect_conversion,
     },
     irbuild::{listener::Recorder, rewriter::IRRewriter},
+    linked_list::ContainsLinkedList,
     op::{Op, op_cast},
     operation::Operation,
     opts::simplify_cfg::remove_blocks_inside_op,
@@ -159,6 +161,16 @@ use type_conversion_interface::MirConvertibleType;
 // ============================================================================
 // DialectConversion driver
 // ============================================================================
+
+/// Target hardware backend for intrinsic lowering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackendTarget {
+    /// NVIDIA CUDA (NVVM/PTX) — the default.
+    #[default]
+    Cuda,
+    /// MetaX GPU (MXMACA).
+    Maca,
+}
 
 /// Backend whose intrinsic ABI the lowering pass must emit.
 ///
@@ -183,6 +195,8 @@ pub struct LoweringOptions {
     ///
     /// This does not affect explicit fused operations such as `f32::mul_add`.
     pub allow_fma_contraction: bool,
+    /// Target hardware backend for intrinsic lowering.
+    pub backend: BackendTarget,
     /// Intrinsic ABI expected by the selected LLVM-to-device backend.
     pub intrinsic_backend: IntrinsicBackend,
     /// Stable identity of the compilation this module belongs to, woven into
@@ -209,6 +223,7 @@ impl Default for LoweringOptions {
     fn default() -> Self {
         Self {
             allow_fma_contraction: true,
+            backend: BackendTarget::Cuda,
             intrinsic_backend: IntrinsicBackend::LlvmNvptx,
             module_disambiguator: None,
         }
@@ -433,6 +448,10 @@ pub fn lower_mir_to_llvm_with_options(
     // pliron's DialectConversion now reports an IRStatus (Changed/Unchanged);
     // lowering only cares about success, so discard it.
     apply_dialect_conversion(ctx, &mut conversion, module_op)?;
+    if options.backend == BackendTarget::Maca {
+        hoist_allocas_to_entry_blocks(ctx, module_op);
+        reject_maca_unsupported_ir(ctx, module_op)?;
+    }
     // Conversions of diverging ops (e.g. `nvvm.assertfail`) erase everything
     // after the noreturn call, including the block's terminator. A successor
     // whose only predecessor was that terminator is now unreachable, and if it
@@ -454,6 +473,126 @@ pub fn lower_mir_to_llvm_with_options(
     // `opt -O2`/`llc` and `libNVVM` see static stack slots.
     entry_allocas::hoist_fixed_allocas(ctx, module_op);
     Ok(nounroll.warnings)
+}
+
+/// Hoist static allocas into each function's entry block.
+///
+/// The C500 backend only promotes entry-block allocas to registers; an
+/// alloca left in a conditional branch becomes a fixed 4 KiB private-memory
+/// frame per thread, which exceeds the hardware's 4 KiB/thread limit
+/// (see `enum_array_match`, `union_aggregate`, `place_read_fallbacks`).
+/// Hoisting every alloca into the entry block is always dominance-safe
+/// (the entry block dominates the whole function) and matches the
+/// "one alloca per local in the entry block" model the exporter assumes.
+fn hoist_allocas_to_entry_blocks(ctx: &mut Context, module_op: Ptr<Operation>) {
+    // Collect function ops first; the hoist mutates block contents.
+    let mut funcs = Vec::new();
+    for region in module_op.deref(ctx).regions() {
+        for block in region.deref(ctx).iter(ctx) {
+            for op in block.deref(ctx).iter(ctx) {
+                if Operation::get_op::<llvm_export::ops::FuncOp>(op, ctx).is_some() {
+                    funcs.push(op);
+                }
+            }
+        }
+    }
+    for func in funcs {
+        hoist_allocas_in_func(ctx, func);
+    }
+}
+
+fn hoist_allocas_in_func(ctx: &mut Context, func_op: Ptr<Operation>) {
+    let Some(entry) = func_op
+        .deref(ctx)
+        .regions()
+        .next()
+        .and_then(|region| region.deref(ctx).iter(ctx).next())
+    else {
+        return;
+    };
+    let mut allocas = Vec::new();
+    for region in func_op.deref(ctx).regions() {
+        for block in region.deref(ctx).iter(ctx) {
+            if block == entry {
+                continue;
+            }
+            for op in block.deref(ctx).iter(ctx) {
+                if Operation::get_op::<llvm_export::ops::AllocaOp>(op, ctx).is_some() {
+                    allocas.push(op);
+                }
+            }
+        }
+    }
+    if allocas.is_empty() {
+        return;
+    }
+    let first = entry
+        .deref(ctx)
+        .iter(ctx)
+        .next()
+        .expect("entry block always has a terminator");
+    for alloca in allocas {
+        // Only hoist when every operand dominates the entry-block insertion
+        // point: block arguments, values defined in the entry block, or
+        // constants (which we hoist first). Anything else is a dynamic
+        // alloca over branch-computed sizes and stays where it is.
+        let operands: Vec<_> = alloca.deref(ctx).operands().collect();
+        let mut hoistable = true;
+        for opd in &operands {
+            if let Some(def) = opd.defining_op() {
+                let def_block = def.deref(ctx).get_parent_block();
+                if def_block != Some(entry)
+                    && Operation::get_op::<llvm_export::ops::ConstantOp>(def, ctx).is_none()
+                {
+                    hoistable = false;
+                    break;
+                }
+            }
+        }
+        if !hoistable {
+            continue;
+        }
+        for opd in &operands {
+            if let Some(def) = opd.defining_op()
+                && def.deref(ctx).get_parent_block() != Some(entry)
+            {
+                def.unlink(ctx);
+                def.insert_before(ctx, first);
+            }
+        }
+        alloca.unlink(ctx);
+        alloca.insert_before(ctx, first);
+    }
+}
+
+fn reject_maca_unsupported_ir(ctx: &Context, op: Ptr<Operation>) -> Result<()> {
+    if let Some(asm) = Operation::get_op::<llvm_export::ops::InlineAsmOp>(op, ctx) {
+        let template = asm
+            .get_attr_llvm_inline_asm_template(ctx)
+            .map(|v| String::from((*v).clone()))
+            .unwrap_or_else(|| "<no template>".into());
+        return pliron::input_err_noloc!(
+            "MACA lowering produced unsupported inline PTX `{template}`; add a native C500 lowering for this operation"
+        );
+    }
+    if let Some(function) = Operation::get_op::<llvm_export::ops::FuncOp>(op, ctx) {
+        let name = function.get_symbol_name(ctx).to_string();
+        if name.starts_with("llvm_nvvm_") {
+            return pliron::input_err_noloc!(
+                "MACA lowering produced unsupported NVVM intrinsic `{}`; add a native C500 lowering",
+                name
+            );
+        }
+    }
+
+    for region in op.deref(ctx).regions() {
+        for block in region.deref(ctx).iter(ctx) {
+            for child in block.deref(ctx).iter(ctx) {
+                reject_maca_unsupported_ir(ctx, child)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Register the `dialect-mir` → LLVM dialect lowering pass with a pliron context.

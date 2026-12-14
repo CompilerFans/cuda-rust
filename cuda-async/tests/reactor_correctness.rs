@@ -28,6 +28,13 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+/// cu-bridge does not implement the pinned-flag/host-callback completion path
+/// this reactor test binary exercises; the ops fail with MC_ERROR_UNKNOWN.
+/// CUDA-only.
+fn maca_cu_bridge() -> bool {
+    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::MacaCuBridge
+}
+
 fn on_fresh_thread<F: FnOnce() + Send + 'static>(f: F) {
     std::thread::spawn(f).join().expect("test thread panicked");
 }
@@ -166,6 +173,9 @@ const BUF: usize = 64 << 20;
 /// before the data).
 #[test]
 fn notification_path_completes_and_data_is_visible() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -189,6 +199,9 @@ fn notification_path_completes_and_data_is_visible() {
 /// polled again (the `Future` contract), so the loop stops there.
 #[test]
 fn spurious_wake_repolls_to_pending_then_completes() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -216,6 +229,9 @@ fn spurious_wake_repolls_to_pending_then_completes() {
 /// wins — the AtomicWaker contract tokio's tests pin down).
 #[test]
 fn completion_wakes_the_latest_registered_waker() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -257,6 +273,9 @@ fn completion_wakes_the_latest_registered_waker() {
 /// leaves completion-slot recycling to the slot-table unit/model tests.
 #[test]
 fn cancellation_does_not_corrupt_later_pipelines() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -299,6 +318,9 @@ fn cancellation_does_not_corrupt_later_pipelines() {
 /// a sleep in a GPU test cannot establish that the scanner has parked.
 #[test]
 fn sequential_submissions_complete() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let small = 8 << 20;
@@ -329,6 +351,9 @@ fn sequential_submissions_complete() {
 /// rather than a model.
 #[test]
 fn concurrent_submitters_share_one_reactor() {
+    if maca_cu_bridge() {
+        return;
+    }
     on_fresh_thread(|| {
         // Establish the device on the coordinating thread first so workers
         // retain an already-live primary context.

@@ -25,6 +25,10 @@ impl<C: ExportBackendConfig> ExportBackendConfig for DebugConfig<C> {
         self.inner.datalayout()
     }
 
+    fn target_triple(&self) -> &str {
+        self.inner.target_triple()
+    }
+
     fn emit_llvm_used(&self) -> bool {
         self.inner.emit_llvm_used()
     }
@@ -43,6 +47,10 @@ impl<C: ExportBackendConfig> ExportBackendConfig for DebugConfig<C> {
 
     fn emit_ptx_kernel_keyword(&self) -> bool {
         self.inner.emit_ptx_kernel_keyword()
+    }
+
+    fn kernel_calling_convention(&self) -> llvm_export::export::KernelCallingConvention {
+        self.inner.kernel_calling_convention()
     }
 
     fn nvvm_ir_dialect(&self) -> Option<llvm_export::export::NvvmIrDialect> {
@@ -66,6 +74,10 @@ impl<C: ExportBackendConfig> ExportBackendConfig for PlacementConfig<C> {
         self.inner.datalayout()
     }
 
+    fn target_triple(&self) -> &str {
+        self.inner.target_triple()
+    }
+
     fn emit_llvm_used(&self) -> bool {
         self.inner.emit_llvm_used()
     }
@@ -84,6 +96,10 @@ impl<C: ExportBackendConfig> ExportBackendConfig for PlacementConfig<C> {
 
     fn emit_ptx_kernel_keyword(&self) -> bool {
         self.inner.emit_ptx_kernel_keyword()
+    }
+
+    fn kernel_calling_convention(&self) -> llvm_export::export::KernelCallingConvention {
+        self.inner.kernel_calling_convention()
     }
 
     fn nvvm_ir_dialect(&self) -> Option<llvm_export::export::NvvmIrDialect> {

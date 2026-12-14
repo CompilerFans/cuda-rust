@@ -153,6 +153,8 @@ pub enum CompilationArtifactKind {
     Ltoir,
     /// Final cubin image, loadable by the CUDA driver.
     Cubin,
+    /// Final MXMACA ELF device image, loadable by the MACA runtime.
+    MacaDeviceBinary,
 }
 
 /// Launch bounds attached to one kernel entry.
@@ -672,6 +674,9 @@ pub fn run_pipeline(
     let cubin_path = config
         .output_dir
         .join(format!("{}.cubin", config.output_name));
+    let maca_device_binary_path = config
+        .output_dir
+        .join(format!("{}.devbin", config.output_name));
     let stale_artifacts = stale_compilation_artifact_paths(&config.output_dir, &config.output_name);
 
     let backend_options = backend_options_for(config);
@@ -691,6 +696,7 @@ pub fn run_pipeline(
             ptx: &ptx_path,
             cubin: &cubin_path,
             mlir: config.mlir_output.as_deref(),
+            maca_device_binary: &maca_device_binary_path,
             stale_before_export: &stale_artifacts,
         },
         PipelineTrace {
@@ -739,6 +745,16 @@ pub fn run_pipeline(
         ModuleArtifactKind::Cubin => Ok(CompilationResult {
             artifact_path: cubin_path,
             artifact_kind: CompilationArtifactKind::Cubin,
+            ll_path,
+            ptx_path,
+            target: generated.target,
+            allow_fma_contraction: config.allow_fma_contraction,
+            kernel_launch_bounds,
+            warnings: generated.warnings,
+        }),
+        ModuleArtifactKind::MacaDeviceBinary => Ok(CompilationResult {
+            artifact_path: maca_device_binary_path,
+            artifact_kind: CompilationArtifactKind::MacaDeviceBinary,
             ll_path,
             ptx_path,
             target: generated.target,
@@ -1015,6 +1031,7 @@ fn stale_compilation_artifact_paths(
         "ltoir",
         "cubin",
         "cubin.target",
+        "devbin",
     ]
     .into_iter()
     .map(|suffix| output_dir.join(format!("{output_name}.{suffix}")))
@@ -1564,6 +1581,7 @@ fn adversarial_export_name() -> u64 {
             "ltoir",
             "cubin",
             "cubin.target",
+            "devbin",
         ] {
             fs::write(root.join(format!("kernel.{suffix}")), b"stale").unwrap();
         }
@@ -1601,6 +1619,7 @@ fn adversarial_export_name() -> u64 {
             "ltoir",
             "cubin",
             "cubin.target",
+            "devbin",
         ] {
             assert!(!root.join(format!("kernel.{suffix}")).exists(), "{suffix}");
         }

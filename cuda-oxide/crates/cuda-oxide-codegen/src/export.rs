@@ -259,6 +259,8 @@ pub enum ExportTarget {
     /// data layout libNVVM fixes; a wide-pointer request never reaches it
     /// (the pipeline refuses it before lowering).
     Nvvm(NvvmIrDialect),
+    /// MXMACA LLVM IR consumed by `mxcc` (`MacaExportConfig`).
+    Maca,
 }
 
 /// Exports an LLVM dialect module to textual LLVM IR (`.ll` file) for
@@ -267,6 +269,7 @@ pub enum ExportTarget {
 /// Device extern declarations are emitted before the main module content.
 // mir-importer pipeline plumbing; not part of the frontend contract.
 #[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
 pub fn export_llvm_ir(
     ctx: &Context,
     module_op_ptr: Ptr<Operation>,
@@ -312,6 +315,13 @@ fn render_exported_llvm_ir(
     let module_op = &module_op;
 
     match target {
+        ExportTarget::Maca => export_with(
+            ctx,
+            module_op,
+            device_externs,
+            llvm_export::export::MacaExportConfig,
+            debug,
+        ),
         ExportTarget::Nvvm(dialect) => export_with(
             ctx,
             module_op,
@@ -362,6 +372,10 @@ impl<C: ExportBackendConfig> ExportBackendConfig for PipelineExportConfig<C> {
         self.inner.datalayout()
     }
 
+    fn target_triple(&self) -> &str {
+        self.inner.target_triple()
+    }
+
     fn emit_llvm_used(&self) -> bool {
         self.inner.emit_llvm_used()
     }
@@ -382,8 +396,16 @@ impl<C: ExportBackendConfig> ExportBackendConfig for PipelineExportConfig<C> {
         self.inner.emit_ptx_kernel_keyword()
     }
 
+    fn kernel_calling_convention(&self) -> llvm_export::export::KernelCallingConvention {
+        self.inner.kernel_calling_convention()
+    }
+
     fn nvvm_ir_dialect(&self) -> Option<NvvmIrDialect> {
         self.inner.nvvm_ir_dialect()
+    }
+
+    fn alloca_address_space(&self) -> u32 {
+        self.inner.alloca_address_space()
     }
 
     fn debug_kind(&self) -> DebugKind {
@@ -530,7 +552,7 @@ mod tests {
 
     #[test]
     fn nvvm_target_resolution_applies_generated_backend_floors() {
-        let f16 = generated_intrinsic_target_by_marker("v1:i0014").unwrap();
+        let f16 = generated_intrinsic_target_by_marker("v2:i0014").unwrap();
         let requirements = GeneratedModuleRequirements::from_targets(vec![f16])
             .for_backend(GeneratedIntrinsicBackend::LibNvvm);
 
@@ -659,7 +681,7 @@ mod tests {
     /// before any export runs, so it reports at `CompilationStage::Input`.
     #[test]
     fn nvvm_target_rejections_report_the_input_stage() {
-        let f16 = generated_intrinsic_target_by_marker("v1:i0014").unwrap();
+        let f16 = generated_intrinsic_target_by_marker("v2:i0014").unwrap();
         let below_floor = GeneratedModuleRequirements::from_targets(vec![f16])
             .for_backend(GeneratedIntrinsicBackend::LibNvvm);
         let none = GeneratedModuleRequirements::default();

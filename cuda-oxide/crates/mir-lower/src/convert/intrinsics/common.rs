@@ -75,6 +75,30 @@ pub fn create_i64_const(
     const_op.get_operation().deref(ctx).get_result(0)
 }
 
+/// Create an f32 constant with the given value.
+pub fn create_f32_const(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    value: f32,
+) -> Value {
+    let attr = pliron::builtin::attributes::FPSingleAttr::from(value);
+    let const_op = llvm::ConstantOp::new(ctx, Box::new(attr));
+    rewriter.insert_operation(ctx, const_op.get_operation());
+    const_op.get_operation().deref(ctx).get_result(0)
+}
+
+/// Create an f64 constant with the given value.
+pub fn create_f64_const(
+    ctx: &mut Context,
+    rewriter: &mut DialectConversionRewriter,
+    value: f64,
+) -> Value {
+    let attr = pliron::builtin::attributes::FPDoubleAttr::from(value);
+    let const_op = llvm::ConstantOp::new(ctx, Box::new(attr));
+    rewriter.insert_operation(ctx, const_op.get_operation());
+    const_op.get_operation().deref(ctx).get_result(0)
+}
+
 /// Cast a pointer value to address space 3 (shared memory) if needed.
 pub fn cast_to_shared_addrspace(
     ctx: &mut Context,
@@ -319,7 +343,7 @@ mod tests {
                 }
                 HelperAction::InlineAsmConvergent => {
                     let void_ty = llvm_types::VoidType::get(ctx);
-                    inline_asm_convergent(
+                    let _ = inline_asm_convergent(
                         ctx,
                         rewriter,
                         op,
@@ -348,7 +372,7 @@ mod tests {
                     let void_ty = llvm_types::VoidType::get(ctx);
                     let dst = block.deref(ctx).get_argument(0);
                     let value = block.deref(ctx).get_argument(1);
-                    inline_asm_sideeffect(
+                    let _ = inline_asm_sideeffect(
                         ctx,
                         rewriter,
                         op,
@@ -426,13 +450,20 @@ mod tests {
         module_ptr: Ptr<Operation>,
         action: HelperAction,
     ) -> Option<Value> {
+        try_run_helper_action(ctx, module_ptr, action).expect("helper conversion failed")
+    }
+
+    fn try_run_helper_action(
+        ctx: &mut Context,
+        module_ptr: Ptr<Operation>,
+        action: HelperAction,
+    ) -> Result<Option<Value>> {
         let mut conversion = HelperConversion {
             action,
             returned_value: None,
         };
-        apply_dialect_conversion(ctx, &mut conversion, module_ptr)
-            .expect("helper conversion failed");
-        conversion.returned_value
+        apply_dialect_conversion(ctx, &mut conversion, module_ptr)?;
+        Ok(conversion.returned_value)
     }
 
     fn module_ops(ctx: &Context, module_ptr: Ptr<Operation>) -> Vec<Ptr<Operation>> {

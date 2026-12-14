@@ -454,13 +454,13 @@ fn i64_warp_shuffle_recipes_are_exact_ptx_native_pairs() {
         assert!(policy.resolved_llvm_symbol.is_none());
         assert!(policy.llvm_arguments.is_empty());
         assert!(policy.llvm_results.is_empty());
-        assert_eq!(policy.rust_arguments, ["u32", "u64", "u32"]);
+        assert_eq!(policy.rust_arguments, ["u64", "u64", "u32"]);
         assert_eq!(policy.rust_result, "u64");
         assert!(!policy.safe);
         assert!(policy.must_use);
         assert_eq!(policy.dialect_op_type, op_type);
         assert_eq!(policy.dialect_op_name, op_name);
-        assert_eq!(policy.dialect_operands, ["i32", "i64", "i32"]);
+        assert_eq!(policy.dialect_operands, ["i64", "i64", "i32"]);
         assert_eq!(policy.dialect_results, ["i64"]);
         assert_eq!(policy.lowering, "generated_warp_shuffle_i64_inline_ptx");
 

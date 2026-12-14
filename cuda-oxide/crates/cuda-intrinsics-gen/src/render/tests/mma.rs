@@ -38,7 +38,7 @@ fn dense_mxf4_k64_rendering_preserves_registers_and_scale_selectors() {
     .unwrap()
     .catalog;
     let record = &catalog.intrinsics[0];
-    assert_eq!(intrinsic_marker(&catalog, record), "v1:i1039");
+    assert_eq!(intrinsic_marker(&catalog, record), "v2:i1039");
     assert_eq!(
         register_mma_template(record),
         "mma.sync.aligned.m16n8k64.row.col.kind::mxf4.block_scale.scale_vec::2X.f32.e2m1.e2m1.f32.ue8m0 {$0, $1, $2, $3}, {$8, $9, $10, $11}, {$12, $13}, {$4, $5, $6, $7}, $14, {$15, $16}, $17, {$18, $19};"
@@ -92,22 +92,22 @@ fn stmatrix_rendering_preserves_all_four_public_and_backend_contracts() {
         (
             "cuda_device::tcgen05::stmatrix_m8n8_x2",
             "StmatrixM8n8X2Op",
-            "v1:i0301",
+            "v2:i0301",
         ),
         (
             "cuda_device::tcgen05::stmatrix_m8n8_x2_trans",
             "StmatrixM8n8X2TransOp",
-            "v1:i0302",
+            "v2:i0302",
         ),
         (
             "cuda_device::tcgen05::stmatrix_m8n8_x4",
             "StmatrixM8n8X4Op",
-            "v1:i0303",
+            "v2:i0303",
         ),
         (
             "cuda_device::tcgen05::stmatrix_m8n8_x4_trans",
             "StmatrixM8n8X4TransOp",
-            "v1:i0304",
+            "v2:i0304",
         ),
     ] {
         assert!(importer.contains(path));
@@ -307,7 +307,7 @@ fn movmatrix_rendering_owns_dialect_import_and_lowering() {
     record.rust.result = "u32".into();
     record.rust.safe = false;
     record.rust.must_use = true;
-    record.rust.canonical_path = "cuda_intrinsics::__cuda_oxide_intrinsic_abi_v1::i0305".into();
+    record.rust.canonical_path = "cuda_intrinsics::__cuda_oxide_intrinsic_abi_v2::i0305".into();
     record.rust.public_path = "cuda_intrinsics::matrix::movmatrix_trans_b16".into();
     record.rust.compatibility_paths = vec!["cuda_device::wmma::movmatrix_trans_b16".into()];
     record.dialect.op_type = "MovmatrixTransB16Op".into();

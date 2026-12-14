@@ -228,6 +228,41 @@ pub(super) fn reject_interop_output_mode(
     }
 }
 
+pub(super) fn reject_unsupported_interop_target_backend(target_backend: &str) {
+    if let Err(message) = validate_interop_target_backend(target_backend) {
+        eprintln!("Error: {message}");
+        std::process::exit(2);
+    }
+}
+
+pub(super) fn validate_interop_target_backend(target_backend: &str) -> Result<(), String> {
+    if target_backend == "maca" {
+        return Err(
+            "metadata interop does not support the MACA target backend yet; use `--target cuda`"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn reject_unsupported_sanitize_target_backend(target_backend: &str) {
+    if let Err(message) = validate_sanitize_target_backend(target_backend) {
+        eprintln!("Error: {message}");
+        std::process::exit(2);
+    }
+}
+
+pub(super) fn validate_sanitize_target_backend(target_backend: &str) -> Result<(), String> {
+    if target_backend == "maca" {
+        return Err(
+            "NVIDIA Compute Sanitizer does not support the MACA target backend; set \
+             CUDA_OXIDE_TARGET_BACKEND=cuda to sanitize a CUDA build"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_interop_device_crates(
     ctx: &Context,
@@ -615,6 +650,9 @@ fn build_interop_device_crate(
     }
 
     apply_interop_device_codegen_options(&mut cmd, ctx, verbose, options);
+    // Metadata interop currently publishes PTX. Pin the supported backend so
+    // an explicit `--target cuda` overrides an inherited MACA selection.
+    apply_target_backend(&mut cmd, "cuda");
     let fingerprint = interop_codegen_fingerprint(
         ctx,
         verbose,
