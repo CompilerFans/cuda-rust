@@ -114,6 +114,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     println!("cargo::rustc-check-cfg=cfg(cuda_has_cuEventElapsedTime_v2)");
     println!("cargo::rustc-check-cfg=cfg(cuda_has_cuLaunchHostFunc_v2)");
     println!("cargo::rustc-check-cfg=cfg(cuda_oxide_cu_bridge)");
+    println!("cargo::rustc-check-cfg=cfg(cuda_oxide_has_mcrand)");
     let resolved_cuda_h = toolkit.include_dir.join("cuda.h");
     if let Ok(header) = fs::read_to_string(&resolved_cuda_h) {
         if header.contains("cuEventElapsedTime_v2") {
@@ -142,6 +143,13 @@ fn run() -> Result<(), Box<dyn Error>> {
                 runtime_lib_dir.display()
             );
             println!("cargo:rustc-link-lib=dylib=runtime_cu");
+            // MXMACA ships its cuRAND-compatible library as libmcrand.so.
+            // Link it when present so cuRAND entry points work through
+            // `cu_bridge_compat`; otherwise the stubs remain.
+            if runtime_lib_dir.join("libmcrand.so").is_file() {
+                println!("cargo:rustc-cfg=cuda_oxide_has_mcrand");
+                println!("cargo:rustc-link-lib=dylib=mcrand");
+            }
         }
     }
 
@@ -584,10 +592,14 @@ fn cu_bridge_runtime_lib_dir(root: &Path) -> Option<PathBuf> {
         }
     }
     let lib_dir = root.join("lib");
-    lib_dir
+    if lib_dir.join("libruntime_cu.so").is_file() {
+        return Some(lib_dir);
+    }
+    let inferred = root.parent()?.parent()?.join("lib");
+    inferred
         .join("libruntime_cu.so")
         .is_file()
-        .then_some(lib_dir)
+        .then_some(inferred)
 }
 
 /// Emits static bindings for cu-bridge's CUDA-compatible headers.
@@ -599,8 +611,10 @@ fn generate_cu_bridge_bindings(
     toolkit: &ResolvedToolkit,
     out_dir: &Path,
 ) -> Result<(), Box<dyn Error>> {
-    // cuRAND has no MXMACA library and its wrapper header does not parse under
-    // bindgen/libclang, so the cu-bridge surface is the driver API only.
+    // cuRAND has no cu-bridge wrapper header that parses under
+    // bindgen/libclang, so the generated cu-bridge surface is the driver API
+    // only. cuRAND symbols are provided separately from libmcrand.so in
+    // `cu_bridge_compat` when the SDK ships it.
     let mut builder = bindgen::builder()
         .header_contents("cuda_driver_wrapper.h", "#include <cuda.h>\n")
         .clang_arg(format!("-I{}", toolkit.include_dir.display()));

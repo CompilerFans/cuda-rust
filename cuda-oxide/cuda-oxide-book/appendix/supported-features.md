@@ -253,13 +253,18 @@ See `promoted_ref_return`.
 | MMA (Tensor Cores) | **Full** | `wmma::mma_m16n16k16_f32_f16/bf16` and `mma_m16n16k16_i32_i8` lower to the native C500 16x16x16 MMA (`dialect-nvvm` `maca.mma`); CUDA `mma.sync`/`wgmma` shapes are rejected. Validated by `maca_mma_smoke` and `maca_gemm`. |
 | Atomics | **Full** | Scoped integer/float atomics lower through LLVM atomics on generic pointers. MXMACA has no usable `isspacep`, so generic storage is treated as shared/global; private-memory atomics are unsupported. |
 | Block collectives | **Full** | `block_reduce` / `block_scan` and cooperative-group shuffles over 64-wide waves; validated by `maca_primitives_smoke`. |
-| Host runtime (cu-bridge) | **Partial** | `cu-bridge` provides `wcu*` wrappers for the Driver API; events, stream capture, memory pools, multicast, and VMM entry points are mapped and `cuda-bindings` compiles a static `wcu*`/`mcDrv*` surface. cuRAND is unavailable (stubs return an error), and HMM/ATS is unsupported. |
+| Host runtime (cu-bridge) | **Partial** | `cu-bridge` provides `wcu*` wrappers for the Driver API; events (including elapsed time), stream capture/status, memory pools, multicast, VMM, and cuRAND (through `libmcrand.so` when present) are supported, and `cuda-bindings` compiles a static `wcu*`/`mcDrv*` surface. HMM/ATS device access is unsupported; cuRAND falls back to error-reporting stubs when the SDK lacks `libmcrand.so`. |
 | Wave=64 collectives | **Full** | `WAVE_SIZE=64` and 64-bit `WaveMask`; shuffle/vote/match/redux and partial-wave handling validated on C500. |
 
 ### MXMACA known limitations
 
 - Device `printf` lowers to a `vprintf` device call that MXMACA's device link does
   not provide, so `gpu_printf!` examples are rejected at link time.
+- `cuMemFreeHost` synchronizes all non-blocking streams while holding the
+  cu-bridge stream lock; avoid freeing pinned host memory while another thread
+  is waiting on a gated stream or polling stream state (can deadlock inside the
+  driver). Memory-pool entry points are serialized in `cuda-bindings` because
+  concurrent cu-bridge pool calls can corrupt host heap state.
 - `redux.sync.f32` (Blackwell) has no MACA lowering; integer `redux.sync` and
   the Wave64 reduction helpers work.
 - Sparse/tiled cooperative-group member masks are not propagated to wave

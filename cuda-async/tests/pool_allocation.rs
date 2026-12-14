@@ -19,12 +19,6 @@ use cuda_async::device_operation::{value, DeviceOp};
 use cuda_async::prelude::*;
 use std::future::IntoFuture;
 
-/// cu-bridge does not implement CUDA's stream-ordered memory-pool API; the
-/// tests that allocate from or tune a pool are CUDA-only.
-fn native_mem_pool_api() -> bool {
-    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::NativeCuda
-}
-
 fn on_fresh_thread<F: FnOnce() + Send + 'static>(f: F) {
     std::thread::spawn(f).join().expect("test thread panicked");
 }
@@ -61,9 +55,6 @@ fn default_mem_pool_is_not_owned() {
 
 #[test]
 fn set_release_threshold() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -153,9 +144,6 @@ fn set_device_pool_rejects_cross_device_pool() {
 
 #[test]
 fn alloc_with_custom_pool_via_device_op() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -188,9 +176,6 @@ fn alloc_with_custom_pool_via_device_op() {
 
 #[test]
 fn alloc_with_custom_pool_via_into_future() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -278,9 +263,6 @@ fn pool_is_frozen_at_scheduling_time() {
 
 #[test]
 fn schedule_applies_device_pool() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -314,9 +296,6 @@ fn schedule_applies_device_pool() {
 
 #[test]
 fn sync_on_applies_device_pool() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -418,9 +397,6 @@ fn mem_stats_initially_zero() {
 
 #[test]
 fn mem_stats_track_alloc_and_free() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 
@@ -472,9 +448,6 @@ fn mem_stats_track_alloc_and_free() {
 
 #[test]
 fn reset_used_high_collapses_watermark_to_current() {
-    if !native_mem_pool_api() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
 

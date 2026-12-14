@@ -53,17 +53,14 @@ pub use crate::mcDrvCtxFlags_enum_MC_CTX_SCHED_BLOCKING_SYNC as CUctx_flags_enum
 pub use crate::mcDrvCtxFlags_enum_MC_CTX_SCHED_MASK as CUctx_flags_enum_CU_CTX_SCHED_MASK;
 pub use crate::mcDrvCtxFlags_enum_MC_CTX_SCHED_SPIN as CUctx_flags_enum_CU_CTX_SCHED_SPIN;
 pub use crate::mcDrvCtxFlags_enum_MC_CTX_SCHED_YIELD as CUctx_flags_enum_CU_CTX_SCHED_YIELD;
-// Limits cu-bridge does not expose; map to the closest MC limit constant so
-// the exhaustive match in cuda-core still compiles (cuda-core never requests
-// these on the cu-bridge backend).
-pub use crate::mcDrvlimit_enum_MC_LIMIT_MAX as CUlimit_enum_CU_LIMIT_PERSISTING_L2_CACHE_SIZE;
-pub use crate::mcDrvlimit_enum_MC_LIMIT_MAX as CUlimit_enum_CU_LIMIT_MAX_L2_FETCH_GRANULARITY;
-
-// Context limits (`cuCtxSetLimit` family).
+// Context limits (`cuCtxSetLimit` family). cu-bridge 3.7 exposes the same
+// limit set as CUDA under `MC_LIMIT_*` names.
 pub type CUlimit = crate::mcDrvlimit_t;
 pub use crate::mcDrvlimit_enum_MC_LIMIT_DEV_RUNTIME_PENDING_LAUNCH_COUNT as CUlimit_enum_CU_LIMIT_DEV_RUNTIME_PENDING_LAUNCH_COUNT;
 pub use crate::mcDrvlimit_enum_MC_LIMIT_DEV_RUNTIME_SYNC_DEPTH as CUlimit_enum_CU_LIMIT_DEV_RUNTIME_SYNC_DEPTH;
 pub use crate::mcDrvlimit_enum_MC_LIMIT_MALLOC_HEAP_SIZE as CUlimit_enum_CU_LIMIT_MALLOC_HEAP_SIZE;
+pub use crate::mcDrvlimit_enum_MC_LIMIT_MAX_L2_FETCH_GRANULARITY as CUlimit_enum_CU_LIMIT_MAX_L2_FETCH_GRANULARITY;
+pub use crate::mcDrvlimit_enum_MC_LIMIT_PERSISTING_L2_CACHE_SIZE as CUlimit_enum_CU_LIMIT_PERSISTING_L2_CACHE_SIZE;
 pub use crate::mcDrvlimit_enum_MC_LIMIT_PRINTF_FIFO_SIZE as CUlimit_enum_CU_LIMIT_PRINTF_FIFO_SIZE;
 pub use crate::mcDrvlimit_enum_MC_LIMIT_STACK_SIZE as CUlimit_enum_CU_LIMIT_STACK_SIZE;
 pub type CUevent_flags = crate::mcDrvEventFlags;
@@ -174,11 +171,9 @@ pub use crate::wcuLaunchKernelEx as cuLaunchKernelEx;
 pub use crate::wcuMemAddressFree as cuMemAddressFree;
 pub use crate::wcuMemAddressReserve as cuMemAddressReserve;
 pub use crate::wcuMemAlloc as cuMemAlloc_v2;
-pub use crate::wcuMemAllocAsync as cuMemAllocAsync;
 pub use crate::wcuMemAllocHost as cuMemAllocHost_v2;
 pub use crate::wcuMemCreate as cuMemCreate;
 pub use crate::wcuMemFree as cuMemFree_v2;
-pub use crate::wcuMemFreeAsync as cuMemFreeAsync;
 pub use crate::wcuMemFreeHost as cuMemFreeHost;
 pub use crate::wcuMemGetAllocationGranularity as cuMemGetAllocationGranularity;
 pub use crate::wcuMemGetInfo as cuMemGetInfo_v2;
@@ -230,24 +225,130 @@ pub unsafe fn cuOccupancyMaxActiveClusters(
     unsafe { crate::wcuOccupancyMaxActiveClusters(num_clusters, func, config.cast()) }
 }
 
+/// Serializes cu-bridge memory-pool driver entry points.
+///
+/// MXMACA 3.7's stream-ordered memory-pool implementation corrupts host heap
+/// state when multiple threads call pool create/destroy/attribute/allocation
+/// entry points concurrently (observed as `free(): corrupted unsorted chunks`
+/// or a segfault in parallel pool tests). Sharing one lock across these entry
+/// points keeps the driver calls serialized while stream work stays async.
+fn pool_api_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Queries a device's default memory pool through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuDeviceGetDefaultMemPool`: `pool_out` must be a valid
+/// out-pointer and `dev` a valid device handle.
+pub unsafe fn cuDeviceGetDefaultMemPool(pool_out: *mut CUmemoryPool, dev: CUdevice) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuDeviceGetDefaultMemPool(pool_out, dev) }
+}
+
+/// Stream-ordered allocation through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemAllocAsync`.
+pub unsafe fn cuMemAllocAsync(
+    dptr: *mut CUdeviceptr,
+    bytesize: usize,
+    stream: CUstream,
+) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemAllocAsync(dptr, bytesize, stream) }
+}
+
+/// Stream-ordered free through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemFreeAsync`.
+pub unsafe fn cuMemFreeAsync(dptr: CUdeviceptr, stream: CUstream) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemFreeAsync(dptr, stream) }
+}
+
+/// Pool-scoped stream-ordered allocation through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemAllocFromPoolAsync`.
+pub unsafe fn cuMemAllocFromPoolAsync(
+    dptr: *mut CUdeviceptr,
+    bytesize: usize,
+    pool: CUmemoryPool,
+    stream: CUstream,
+) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemAllocFromPoolAsync(dptr, bytesize, pool, stream) }
+}
+
+/// Creates a memory pool through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemPoolCreate`.
+pub unsafe fn cuMemPoolCreate(pool: *mut CUmemoryPool, props: *const CUmemPoolProps) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemPoolCreate(pool, props) }
+}
+
+/// Destroys a memory pool through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemPoolDestroy`.
+pub unsafe fn cuMemPoolDestroy(pool: CUmemoryPool) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemPoolDestroy(pool) }
+}
+
+/// Reads a memory-pool attribute through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemPoolGetAttribute`.
+pub unsafe fn cuMemPoolGetAttribute(
+    pool: CUmemoryPool,
+    attr: CUmemPool_attribute,
+    value: *mut std::ffi::c_void,
+) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemPoolGetAttribute(pool, attr, value) }
+}
+
+/// Writes a memory-pool attribute through cu-bridge's pool lock.
+///
+/// # Safety
+///
+/// Same contract as `cuMemPoolSetAttribute`.
+pub unsafe fn cuMemPoolSetAttribute(
+    pool: CUmemoryPool,
+    attr: CUmemPool_attribute,
+    value: *mut std::ffi::c_void,
+) -> CUresult {
+    let _guard = pool_api_lock();
+    unsafe { crate::wcuMemPoolSetAttribute(pool, attr, value) }
+}
+
 // Additional Driver API entry points used by the shared host crates. cu-bridge
 // exports their unversioned `wcu*` spellings; the CUDA `_v2` names are aliases
 // for the same ABI.
 pub use crate::wcuCtxGetApiVersion as cuCtxGetApiVersion;
 pub use crate::wcuCtxSetFlags as cuCtxSetFlags;
-pub use crate::wcuDeviceGetDefaultMemPool as cuDeviceGetDefaultMemPool;
 pub use crate::wcuDeviceGetUuid as cuDeviceGetUuid_v2;
 pub use crate::wcuDeviceTotalMem as cuDeviceTotalMem_v2;
 pub use crate::wcuEventElapsedTime as cuEventElapsedTime_v2;
 pub use crate::wcuFuncSetCacheConfig as cuFuncSetCacheConfig;
 pub use crate::wcuMemAdvise_v2 as cuMemAdvise_v2;
-pub use crate::wcuMemAllocFromPoolAsync as cuMemAllocFromPoolAsync;
 pub use crate::wcuMemAllocManaged as cuMemAllocManaged;
 pub use crate::wcuMemHostAlloc as cuMemHostAlloc;
-pub use crate::wcuMemPoolCreate as cuMemPoolCreate;
-pub use crate::wcuMemPoolDestroy as cuMemPoolDestroy;
-pub use crate::wcuMemPoolGetAttribute as cuMemPoolGetAttribute;
-pub use crate::wcuMemPoolSetAttribute as cuMemPoolSetAttribute;
 pub use crate::wcuMemcpyDtoD as cuMemcpyDtoD_v2;
 pub use crate::wcuMemcpyDtoH as cuMemcpyDtoH_v2;
 /// Prefetches managed memory using a `CUmemLocation`, which cu-bridge reaches
@@ -273,9 +374,91 @@ pub use crate::wcuMulticastCreate as cuMulticastCreate;
 pub use crate::wcuMulticastGetGranularity as cuMulticastGetGranularity;
 pub use crate::wcuMulticastUnbind as cuMulticastUnbind;
 pub use crate::wcuStreamAttachMemAsync as cuStreamAttachMemAsync;
-pub use crate::wcuStreamBeginCapture as cuStreamBeginCapture_v2;
-pub use crate::wcuStreamEndCapture as cuStreamEndCapture;
-pub use crate::wcuStreamIsCapturing as cuStreamIsCapturing;
+
+/// Tracks stream capture state for the cu-bridge compatibility layer.
+///
+/// MXMACA's cu-bridge implements capture begin/end but its
+/// `wcuStreamIsCapturing` returns `MC_ERROR_UNKNOWN` instead of reporting
+/// the stream's status. The wrapper entry points below record successful
+/// begin/end transitions so `cuda-core` and `cuda-async` can keep probing
+/// streams safely (including `DeviceFuture`'s completion path).
+fn capture_state(
+) -> &'static std::sync::Mutex<std::collections::HashMap<usize, CUstreamCaptureStatus>> {
+    static STATE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<usize, CUstreamCaptureStatus>>,
+    > = std::sync::OnceLock::new();
+    STATE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn capture_stream_key(stream: CUstream) -> usize {
+    stream as usize
+}
+
+/// Starts stream capture and records the stream as actively capturing.
+///
+/// # Safety
+///
+/// Same contract as `cuStreamBeginCapture_v2`: `stream` must be a valid
+/// stream handle and must not already be in capture mode.
+pub unsafe fn cuStreamBeginCapture_v2(stream: CUstream, mode: CUstreamCaptureMode) -> CUresult {
+    let result = unsafe { crate::wcuStreamBeginCapture(stream, mode) };
+    if result == crate::mcDrvError_enum_MC_SUCCESS {
+        capture_state()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(
+                capture_stream_key(stream),
+                crate::mcStreamCaptureStatus_enum_mcStreamCaptureStatusActive,
+            );
+    }
+    result
+}
+
+/// Ends stream capture, returning the captured graph and clearing the tracked
+/// stream capture state.
+///
+/// # Safety
+///
+/// Same contract as `cuStreamEndCapture`: `stream` must have an active
+/// capture and `ph_graph` must be a valid out-pointer.
+pub unsafe fn cuStreamEndCapture(stream: CUstream, ph_graph: *mut CUgraph) -> CUresult {
+    let result = unsafe { crate::wcuStreamEndCapture(stream, ph_graph) };
+    if result == crate::mcDrvError_enum_MC_SUCCESS {
+        capture_state()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&capture_stream_key(stream));
+    }
+    result
+}
+
+/// Reports stream capture status from the compatibility layer's tracked state.
+///
+/// MXMACA's `wcuStreamIsCapturing` returns `MC_ERROR_UNKNOWN` instead of
+/// reporting status (and can stall under concurrent polling in completion
+/// probes), so the wrapper answers from the transitions recorded by
+/// `cuStreamBeginCapture_v2` / `cuStreamEndCapture` instead of calling the
+/// driver entry point.
+///
+/// # Safety
+///
+/// Same contract as `cuStreamIsCapturing`: `stream` must be valid and
+/// `capture_status` must be a valid out-pointer.
+pub unsafe fn cuStreamIsCapturing(
+    stream: CUstream,
+    capture_status: *mut CUstreamCaptureStatus,
+) -> CUresult {
+    let status = capture_state()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&capture_stream_key(stream))
+        .copied()
+        .unwrap_or(crate::mcStreamCaptureStatus_enum_mcStreamCaptureStatusNone);
+    if !capture_status.is_null() {
+        unsafe { *capture_status = status };
+    }
+    crate::mcDrvError_enum_MC_SUCCESS
+}
 
 pub use crate::mcDrvDeviceAttribute_enum_MC_DEVICE_ATTRIBUTE_CLOCK_RATE as CUdevice_attribute_enum_CU_DEVICE_ATTRIBUTE_CLOCK_RATE;
 
@@ -332,111 +515,229 @@ pub fn cuda_driver_load_error() -> Option<&'static DynLoadError> {
     None
 }
 
-// cuRAND has no MXMACA library. These stubs keep the shared `cuda_core::api::curand`
-// surface source-compatible; every call reports the unsupported status instead
-// of pretending to generate random numbers.
+// cuRAND compatibility. MXMACA ships its cuRAND-compatible implementation as
+// `libmcrand.so`; when present the driver-level entry points delegate to its
+// `mcrand*` symbols. If the SDK lacks the library the stubs keep the shared
+// `cuda_core::api::curand` surface source-compatible while reporting failure.
 pub type curandGenerator_t = *mut ::core::ffi::c_void;
 pub type curandRngType_t = ::core::ffi::c_int;
 pub type curandStatus_t = ::core::ffi::c_int;
+pub const curandStatus_CURAND_STATUS_SUCCESS: curandStatus_t = 0;
 pub const curandRngType_CURAND_RNG_PSEUDO_DEFAULT: curandRngType_t = 100;
+pub const curandRngType_CURAND_RNG_PSEUDO_XORWOW: curandRngType_t = 101;
+pub const curandRngType_CURAND_RNG_PSEUDO_MRG32K3A: curandRngType_t = 121;
+pub const curandRngType_CURAND_RNG_PSEUDO_MTGP32: curandRngType_t = 141;
+pub const curandRngType_CURAND_RNG_PSEUDO_MT19937: curandRngType_t = 142;
+pub const curandRngType_CURAND_RNG_PSEUDO_PHILOX4_32_10: curandRngType_t = 161;
+#[cfg_attr(cuda_oxide_has_mcrand, allow(dead_code))]
 const CURAND_STUB_ERROR: curandStatus_t = 1;
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+#[cfg(cuda_oxide_has_mcrand)]
+unsafe extern "C" {
+    fn mcrandCreateGenerator(
+        generator: *mut curandGenerator_t,
+        rng_type: curandRngType_t,
+    ) -> curandStatus_t;
+    fn mcrandDestroyGenerator(generator: curandGenerator_t) -> curandStatus_t;
+    fn mcrandGenerateNormal(
+        generator: curandGenerator_t,
+        output: *mut f32,
+        n: usize,
+        mean: f32,
+        stddev: f32,
+    ) -> curandStatus_t;
+    fn mcrandGenerateNormalDouble(
+        generator: curandGenerator_t,
+        output: *mut f64,
+        n: usize,
+        mean: f64,
+        stddev: f64,
+    ) -> curandStatus_t;
+    fn mcrandGenerateUniform(
+        generator: curandGenerator_t,
+        output: *mut f32,
+        n: usize,
+    ) -> curandStatus_t;
+    fn mcrandGenerateUniformDouble(
+        generator: curandGenerator_t,
+        output: *mut f64,
+        n: usize,
+    ) -> curandStatus_t;
+    fn mcrandSetPseudoRandomGeneratorSeed(
+        generator: curandGenerator_t,
+        seed: ::core::ffi::c_ulonglong,
+    ) -> curandStatus_t;
+    fn mcrandSetStream(generator: curandGenerator_t, stream: CUstream) -> curandStatus_t;
+}
+
+/// Creates a cuRAND-compatible generator, or reports failure when the SDK has
+/// no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// Pointer arguments are not dereferenced.
+/// `generator` must be a valid out-pointer.
 pub unsafe fn curandCreateGenerator(
-    _generator: *mut curandGenerator_t,
-    _rng_type: curandRngType_t,
+    generator: *mut curandGenerator_t,
+    rng_type: curandRngType_t,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandCreateGenerator(generator, rng_type) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, rng_type);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Destroys a cuRAND-compatible generator, or reports failure when the SDK
+/// has no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// The handle is unused.
-pub unsafe fn curandDestroyGenerator(_generator: curandGenerator_t) -> curandStatus_t {
-    CURAND_STUB_ERROR
+/// `generator` must be a valid handle from `curandCreateGenerator`.
+pub unsafe fn curandDestroyGenerator(generator: curandGenerator_t) -> curandStatus_t {
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandDestroyGenerator(generator) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = generator;
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Generates normally distributed `f32` values, or reports failure when the
+/// SDK has no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// Pointer arguments are not dereferenced.
+/// `output` must be valid device memory for `n` floats.
 pub unsafe fn curandGenerateNormal(
-    _generator: curandGenerator_t,
-    _output: *mut f32,
-    _n: usize,
-    _mean: f32,
-    _stddev: f32,
+    generator: curandGenerator_t,
+    output: *mut f32,
+    n: usize,
+    mean: f32,
+    stddev: f32,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandGenerateNormal(generator, output, n, mean, stddev) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, output, n, mean, stddev);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Generates normally distributed `f64` values, or reports failure when the
+/// SDK has no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// Pointer arguments are not dereferenced.
+/// `output` must be valid device memory for `n` doubles.
 pub unsafe fn curandGenerateNormalDouble(
-    _generator: curandGenerator_t,
-    _output: *mut f64,
-    _n: usize,
-    _mean: f64,
-    _stddev: f64,
+    generator: curandGenerator_t,
+    output: *mut f64,
+    n: usize,
+    mean: f64,
+    stddev: f64,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandGenerateNormalDouble(generator, output, n, mean, stddev) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, output, n, mean, stddev);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Generates uniformly distributed `f32` values, or reports failure when the
+/// SDK has no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// Pointer arguments are not dereferenced.
+/// `output` must be valid device memory for `n` floats.
 pub unsafe fn curandGenerateUniform(
-    _generator: curandGenerator_t,
-    _output: *mut f32,
-    _n: usize,
+    generator: curandGenerator_t,
+    output: *mut f32,
+    n: usize,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandGenerateUniform(generator, output, n) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, output, n);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Generates uniformly distributed `f64` values, or reports failure when the
+/// SDK has no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// Pointer arguments are not dereferenced.
+/// `output` must be valid device memory for `n` doubles.
 pub unsafe fn curandGenerateUniformDouble(
-    _generator: curandGenerator_t,
-    _output: *mut f64,
-    _n: usize,
+    generator: curandGenerator_t,
+    output: *mut f64,
+    n: usize,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandGenerateUniformDouble(generator, output, n) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, output, n);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Sets the pseudo-random generator seed, or reports failure when the SDK has
+/// no `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// The handle is unused.
+/// `generator` must be a valid handle.
 pub unsafe fn curandSetPseudoRandomGeneratorSeed(
-    _generator: curandGenerator_t,
-    _seed: ::core::ffi::c_ulonglong,
+    generator: curandGenerator_t,
+    seed: ::core::ffi::c_ulonglong,
 ) -> curandStatus_t {
-    CURAND_STUB_ERROR
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandSetPseudoRandomGeneratorSeed(generator, seed) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, seed);
+        CURAND_STUB_ERROR
+    }
 }
 
-/// cuRAND is unavailable on MXMACA; always reports `CURAND_STUB_ERROR`.
+/// Binds the generator to a stream, or reports failure when the SDK has no
+/// `libmcrand.so`.
 ///
 /// # Safety
 ///
-/// The handle and stream are unused.
-pub unsafe fn curandSetStream(_generator: curandGenerator_t, _stream: CUstream) -> curandStatus_t {
-    CURAND_STUB_ERROR
+/// `generator` must be a valid handle and `stream` a valid stream.
+pub unsafe fn curandSetStream(generator: curandGenerator_t, stream: CUstream) -> curandStatus_t {
+    #[cfg(cuda_oxide_has_mcrand)]
+    {
+        unsafe { mcrandSetStream(generator, stream) }
+    }
+    #[cfg(not(cuda_oxide_has_mcrand))]
+    {
+        let _ = (generator, stream);
+        CURAND_STUB_ERROR
+    }
 }
 
 // Type spellings used by the shared host crates. cu-bridge names the same
@@ -474,21 +775,25 @@ pub use crate::mcMulticastGranularity_flags_enum_MC_MULTICAST_GRANULARITY_RECOMM
 pub const CUlaunchAttributeID_enum_CU_LAUNCH_ATTRIBUTE_PROGRAMMATIC_STREAM_SERIALIZATION:
     crate::mcLaunchAttributeID = 6;
 
-// cu-bridge 3.7 does not name its memory-pool attribute constants. The values
-// are CUDA's; queries against unsupported attributes fail at runtime through
-// the driver instead of silently returning data.
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES:
-    CUmemPool_attribute = 1;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC: CUmemPool_attribute =
-    2;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT: CUmemPool_attribute = 3;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH: CUmemPool_attribute = 4;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_USED_MEM_CURRENT: CUmemPool_attribute = 5;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_USED_MEM_HIGH: CUmemPool_attribute = 6;
-pub const CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: CUmemPool_attribute = 7;
+// Memory-pool attribute spellings. cu-bridge's `mcMemPoolAttr` values differ
+// from CUDA's numbering (notably release threshold is 4 rather than 7), so map
+// the named MC constants instead of hardcoding CUDA numbers.
+pub use crate::mcMemPoolAttr_mcMemPoolAttrReleaseThreshold as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RELEASE_THRESHOLD;
+pub use crate::mcMemPoolAttr_mcMemPoolAttrReservedMemCurrent as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT;
+pub use crate::mcMemPoolAttr_mcMemPoolAttrReservedMemHigh as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH;
+pub use crate::mcMemPoolAttr_mcMemPoolAttrUsedMemCurrent as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_USED_MEM_CURRENT;
+pub use crate::mcMemPoolAttr_mcMemPoolAttrUsedMemHigh as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_USED_MEM_HIGH;
+pub use crate::mcMemPoolAttr_mcMemPoolReuseAllowInternalDependencies as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_REUSE_ALLOW_INTERNAL_DEPENDENCIES;
+pub use crate::mcMemPoolAttr_mcMemPoolReuseAllowOpportunistic as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC;
+pub use crate::mcMemPoolAttr_mcMemPoolReuseFollowEventDependencies as CUmemPool_attribute_enum_CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES;
 
 // CUDA Graph and stream-memory entry points used by `cuda-async`.
 pub type CUgraphExec = crate::mcDrvGraphExec;
+pub use crate::mcStreamCaptureMode_enum_mcStreamCaptureModeGlobal as CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_GLOBAL;
+pub use crate::mcStreamCaptureMode_enum_mcStreamCaptureModeRelaxed as CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_RELAXED;
+pub use crate::mcStreamCaptureMode_enum_mcStreamCaptureModeThreadLocal as CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_THREAD_LOCAL;
+pub use crate::mcStreamCaptureStatus_enum_mcStreamCaptureStatusActive as CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_ACTIVE;
+pub use crate::mcStreamCaptureStatus_enum_mcStreamCaptureStatusInvalidated as CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_INVALIDATED;
 pub use crate::mcStreamCaptureStatus_enum_mcStreamCaptureStatusNone as CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_NONE;
 pub use crate::wcuGraphDestroy as cuGraphDestroy;
 pub use crate::wcuGraphExecDestroy as cuGraphExecDestroy;

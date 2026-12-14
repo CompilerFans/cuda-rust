@@ -313,12 +313,9 @@ pub unsafe fn cu_event_elapsed_time(
 #[cfg(test)]
 mod cuda_tests {
     use super::*;
-    #[cfg(not(cuda_oxide_cu_bridge))]
     use std::ffi::{c_int, c_ulonglong};
-    #[cfg(not(cuda_oxide_cu_bridge))]
     use std::mem::MaybeUninit;
 
-    #[cfg(not(cuda_oxide_cu_bridge))]
     fn init() -> (CUdevice, CUcontext) {
         unsafe {
             let init_res = crate::cuInit(0);
@@ -342,14 +339,12 @@ mod cuda_tests {
         }
     }
 
-    #[cfg(not(cuda_oxide_cu_bridge))]
     unsafe fn get_dptr(bytesize: usize) -> CUdeviceptr {
         let mut dptr: MaybeUninit<CUdeviceptr> = MaybeUninit::uninit();
         assert!(cuMemAlloc_v2(dptr.as_mut_ptr(), bytesize) == 0);
         dptr.assume_init()
     }
 
-    #[cfg(not(cuda_oxide_cu_bridge))]
     unsafe fn get_rng() -> curandGenerator_t {
         let mut curand_gen_uninited: MaybeUninit<curandGenerator_t> = MaybeUninit::uninit();
         let curand_rng_type = curandRngType_CURAND_RNG_PSEUDO_DEFAULT;
@@ -357,7 +352,6 @@ mod cuda_tests {
         curand_gen_uninited.assume_init()
     }
 
-    #[cfg(not(cuda_oxide_cu_bridge))]
     unsafe fn set_seed(gen: curandGenerator_t, seed: u64) {
         assert!(curandSetPseudoRandomGeneratorSeed(gen, c_ulonglong::from(seed)) == 0);
     }
@@ -369,11 +363,12 @@ mod cuda_tests {
         let _: unsafe fn(*mut f32, CUevent, CUevent) -> CUresult = cu_event_elapsed_time;
     }
 
-    // cuRAND has no MXMACA library; the cu-bridge build provides stubs that
-    // report unsupported, so this CUDA-only test is not run there.
-    #[cfg(not(cuda_oxide_cu_bridge))]
     #[test]
     fn test_curand() {
+        #[cfg(cuda_oxide_cu_bridge)]
+        if !cfg!(cuda_oxide_has_mcrand) {
+            return;
+        }
         unsafe {
             let (_dev, _ctx) = init();
             let curand_gen = get_rng();

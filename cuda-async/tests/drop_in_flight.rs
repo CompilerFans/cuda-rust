@@ -28,13 +28,15 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use std::time::{Duration, Instant};
 
-/// cu-bridge does not implement the host-callback completion path these
-/// ordering tests rely on; the ops fail with MC_ERROR_UNKNOWN. CUDA-only.
-fn maca_cu_bridge() -> bool {
-    cuda_core::sys::CUDA_DRIVER_BACKEND == cuda_core::sys::CudaDriverBackend::MacaCuBridge
-}
-
 fn on_fresh_thread<F: FnOnce() + Send + 'static>(f: F) {
+    // Serialize test bodies: MXMACA's cu-bridge `cuMemFreeHost` synchronizes
+    // every non-blocking stream while holding its runtime stream lock, so a
+    // gate teardown in one test can deadlock against another test's gated
+    // stream probing. Each test still runs its own concurrent threads.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     std::thread::spawn(f).join().expect("test thread panicked");
 }
 
@@ -184,9 +186,6 @@ fn block_on_with_deadline<F: Future + Unpin>(mut future: F, deadline: Duration) 
 /// stays alive. Only then does this test allow GPU completion.
 #[test]
 fn dropping_in_flight_future_returns_promptly_and_retires_owners() {
-    if maca_cu_bridge() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -260,9 +259,6 @@ fn dropping_unpolled_future_submits_nothing() {
 /// delivered output is the caller's and reports completion when dropped.
 #[test]
 fn delivered_result_is_owned_by_the_caller() {
-    if maca_cu_bridge() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);
@@ -280,9 +276,6 @@ fn delivered_result_is_owned_by_the_caller() {
 /// Cancelling a future does not disturb later work on the same streams.
 #[test]
 fn later_pipelines_complete_after_cancellations() {
-    if maca_cu_bridge() {
-        return;
-    }
     on_fresh_thread(|| {
         init_device_contexts(0, 1).expect("init failed (requires GPU)");
         let dptr = alloc_device(BUF);

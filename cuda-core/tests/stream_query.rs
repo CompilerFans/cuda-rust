@@ -40,3 +40,50 @@ fn query_reports_in_flight_work_and_never_blocks() {
     stream.synchronize().expect("synchronize failed");
     assert!(stream.query().expect("completed query failed"));
 }
+
+#[test]
+fn capture_status_round_trips_while_recording() {
+    let _guard = GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let ctx = CudaContext::new(0).expect("failed to create CUDA context");
+    let stream = ctx.new_stream().expect("failed to create stream");
+    let mode = cuda_core::sys::CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_RELAXED;
+    let mut status = cuda_core::sys::CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_NONE;
+    assert_eq!(
+        unsafe { cuda_core::sys::cuStreamIsCapturing(stream.cu_stream(), &mut status) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert_eq!(
+        status,
+        cuda_core::sys::CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_NONE
+    );
+    assert_eq!(
+        unsafe { cuda_core::sys::cuStreamBeginCapture_v2(stream.cu_stream(), mode) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert_eq!(
+        unsafe { cuda_core::sys::cuStreamIsCapturing(stream.cu_stream(), &mut status) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert_eq!(
+        status,
+        cuda_core::sys::CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_ACTIVE
+    );
+    let mut graph = std::ptr::null_mut();
+    assert_eq!(
+        unsafe { cuda_core::sys::cuStreamEndCapture(stream.cu_stream(), &mut graph) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert!(!graph.is_null(), "empty capture must produce a graph");
+    assert_eq!(
+        unsafe { cuda_core::sys::cuGraphDestroy(graph) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert_eq!(
+        unsafe { cuda_core::sys::cuStreamIsCapturing(stream.cu_stream(), &mut status) },
+        cuda_core::sys::cudaError_enum_CUDA_SUCCESS
+    );
+    assert_eq!(
+        status,
+        cuda_core::sys::CUstreamCaptureStatus_enum_CU_STREAM_CAPTURE_STATUS_NONE
+    );
+}
