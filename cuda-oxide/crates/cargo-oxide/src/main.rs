@@ -296,6 +296,9 @@ enum Commands {
         /// Target architecture (e.g., sm_90, sm_100, sm_120)
         #[arg(long)]
         arch: Option<String>,
+        /// Target GPU backend (cuda or maca)
+        #[arg(long, value_enum)]
+        target: Option<TargetBackend>,
         /// Cargo target directory
         #[arg(long)]
         cargo_target_dir: Option<PathBuf>,
@@ -445,6 +448,9 @@ enum Commands {
         /// Target architecture (e.g., sm_90, sm_100, sm_120)
         #[arg(long)]
         arch: Option<String>,
+        /// Target GPU backend (cuda or maca)
+        #[arg(long, value_enum)]
+        target: Option<TargetBackend>,
         /// Disable FMA contraction (default: on, matching nvcc --fmad=true).
         /// Also settable via CUDA_OXIDE_NO_FMA=1.
         #[arg(long)]
@@ -562,7 +568,13 @@ enum Commands {
     /// Remove project-local build outputs and generated cuda-oxide artifacts
     Clean,
     /// Check that your environment is set up correctly
-    Doctor,
+    Doctor {
+        /// Target GPU backend (cuda or maca). When omitted,
+        /// `CUDA_OXIDE_TARGET_BACKEND`, project config, or a detected
+        /// MXMACA cu-bridge toolkit selects the backend.
+        #[arg(long, value_enum)]
+        target: Option<TargetBackend>,
+    },
     /// Build and cache the codegen backend
     Setup,
     /// Refresh the cached codegen backend (or run setup inside the workspace)
@@ -739,7 +751,7 @@ fn validate_materialization_cli(cli: &Cli) -> Result<(), String> {
             "--materialize-cubin cannot be used with clean because clean does not compile device code"
                 .to_string(),
         ),
-        Commands::Doctor => Err(
+        Commands::Doctor { .. } => Err(
             "--materialize-cubin cannot be used with doctor because doctor does not compile device code"
                 .to_string(),
         ),
@@ -1071,6 +1083,7 @@ fn main() {
         }
         Commands::Test {
             arch,
+            target,
             cargo_target_dir,
             device_codegen_crate,
             device_cfgs,
@@ -1101,7 +1114,7 @@ fn main() {
                     device_codegen_crate: device_codegen_crate.as_deref(),
                     device_cfgs: &device_cfgs,
                     no_fmad,
-                    target_backend: None,
+                    target_backend: target.map(TargetBackend::as_str),
                     unchecked_indexing,
                     materialize_cubin,
                     device_debug: commands::DeviceDebug::from_flags(lineinfo, device_debug),
@@ -1170,6 +1183,7 @@ fn main() {
             example,
             emit_nvvm_ir,
             arch,
+            target,
             no_fmad,
             unchecked_indexing,
             lineinfo,
@@ -1189,6 +1203,7 @@ fn main() {
                 &example,
                 emit_nvvm_ir,
                 arch.as_deref(),
+                target.map(TargetBackend::as_str),
                 no_fmad,
                 unchecked_indexing,
                 commands::DeviceDebug::from_flags(lineinfo, device_debug),
@@ -1207,6 +1222,11 @@ fn main() {
         } => {
             let ctx = commands::resolve_context();
             let example = resolve_example_name(example, &ctx, "inspect");
+            commands::reject_maca_for_command(
+                &ctx,
+                "inspect",
+                "use `cargo oxide pipeline --target maca` to inspect LLVM IR and MXMACA artifacts",
+            );
             commands::codegen_inspect_ptx(
                 &ctx,
                 &example,
@@ -1228,6 +1248,11 @@ fn main() {
         } => {
             let ctx = commands::resolve_context();
             let example = resolve_example_name(example, &ctx, "debug");
+            commands::reject_maca_for_command(
+                &ctx,
+                "debug",
+                "cuda-gdb is NVIDIA-only; use `cargo oxide pipeline --target maca` to inspect generated code",
+            );
             validate_output_arch(&ctx, &example, false, materialize_cubin, arch.as_deref());
             commands::codegen_debug(
                 &ctx,
@@ -1279,11 +1304,11 @@ fn main() {
             let ctx = commands::resolve_passive_context();
             commands::clean(&ctx);
         }
-        Commands::Doctor => {
+        Commands::Doctor { target } => {
             // Side-effect-free resolver: doctor must never build the backend
             // (or clone anything) before it can diagnose the environment.
             let ctx = commands::resolve_passive_context();
-            commands::doctor(&ctx);
+            commands::doctor(&ctx, target.map(TargetBackend::as_str));
         }
         Commands::Setup => {
             // setup builds the backend itself; eager resolution would build
@@ -1708,6 +1733,37 @@ mod tests {
             };
             assert_eq!(target, Some(expected));
         }
+    }
+
+    #[test]
+    fn test_pipeline_and_doctor_parse_explicit_target_backend() {
+        let cli = Cli::try_parse_from(["cargo-oxide", "test", "--target", "maca"])
+            .expect("test --target should parse");
+        let Commands::Test { target, .. } = cli.command else {
+            panic!("expected test command");
+        };
+        assert_eq!(target, Some(TargetBackend::Maca));
+
+        let cli = Cli::try_parse_from(["cargo-oxide", "pipeline", "vecadd", "--target", "maca"])
+            .expect("pipeline --target should parse");
+        let Commands::Pipeline { target, .. } = cli.command else {
+            panic!("expected pipeline command");
+        };
+        assert_eq!(target, Some(TargetBackend::Maca));
+
+        let cli = Cli::try_parse_from(["cargo-oxide", "doctor", "--target", "maca"])
+            .expect("doctor --target should parse");
+        let Commands::Doctor { target } = cli.command else {
+            panic!("expected doctor command");
+        };
+        assert_eq!(target, Some(TargetBackend::Maca));
+
+        let cli = Cli::try_parse_from(["cargo-oxide", "doctor"])
+            .expect("doctor without --target should parse");
+        let Commands::Doctor { target } = cli.command else {
+            panic!("expected doctor command");
+        };
+        assert_eq!(target, None);
     }
 
     #[test]

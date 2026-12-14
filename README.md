@@ -60,6 +60,31 @@ Here are some recommendations that may evolve as CUDA Rust matures:
 Kernels from both models interoperate: a cutile-rs Tile kernel and a cuda-oxide SIMT
 kernel can run on the same stream over shared device buffers.
 
+## MetaX GPU (MXMACA) support
+
+The SIMT (`cuda-oxide`) stack also has experimental support for MetaX GPUs
+(MXC500 and newer) through the MXMACA SDK. The backend emits MXMACA LLVM IR
+(`mxc-metax-macahca`) and builds the device image with `mxcc`, while the
+shared host crates build against the SDK's `cu-bridge` CUDA compatibility
+headers:
+
+```bash
+export MACA_PATH=/opt/maca
+export CUDA_TOOLKIT_PATH=$MACA_PATH/tools/cu-bridge
+export CUCC_PATH=$CUDA_TOOLKIT_PATH
+
+cargo oxide doctor --target maca
+cargo oxide run vecadd --target maca
+cargo oxide run maca_gemm --target maca
+cargo oxide test --target maca
+```
+
+`cargo oxide doctor` also selects `maca` automatically when the resolved
+toolkit is an MXMACA `cu-bridge` install. The `cutile-rs` Tile stack targets
+NVIDIA CUDA only. See the [MXMACA section of the cuda-oxide installation
+guide](./cuda-oxide/cuda-oxide-book/getting-started/installation.md#metax-gpu-mxmaca-support)
+for prerequisites, environment variables, and current limitations.
+
 ## Repository layout
 
 ```

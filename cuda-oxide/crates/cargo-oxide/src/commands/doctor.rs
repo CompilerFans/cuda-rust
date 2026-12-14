@@ -31,6 +31,134 @@ pub(super) fn clang_resource_dir<'a>(candidates: &[&'a str]) -> Option<(&'a str,
     })
 }
 
+/// Find a clang resource directory installed by the system's LLVM packages
+/// when no `clang` driver binary is on PATH.
+///
+/// `bindgen` links `libclang` directly and only needs its resource headers
+/// (`include/stddef.h`), not the driver executable. Minimal MetaX/MACA images
+/// often ship `libclang` and the clang headers from `llvm-N` without a
+/// `clang` executable; probing `lib/clang/<version>` under each install
+/// prefix recovers the resource directory doctor needs to verify. `roots` are
+/// scanned for both `<root>/<entry>/lib/clang/<version>` and
+/// `<root>/<entry>/include/stddef.h` layouts.
+pub(super) fn installed_clang_resource_dir(roots: &[PathBuf]) -> Option<PathBuf> {
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        let mut entries: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        entries.sort();
+        for entry in entries {
+            if entry.join("include/stddef.h").is_file() {
+                return Some(entry);
+            }
+            let clang_lib_dir = entry.join("lib/clang");
+            let Ok(versions) = std::fs::read_dir(&clang_lib_dir) else {
+                continue;
+            };
+            let mut versions: Vec<PathBuf> = versions
+                .filter_map(|version| version.ok().map(|version| version.path()))
+                .filter(|path| path.is_dir())
+                .collect();
+            versions.sort();
+            for version in versions {
+                if version.join("include/stddef.h").is_file() {
+                    return Some(version);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whether an include directory belongs to MXMACA's `cu-bridge`.
+///
+/// Mirrors `cuda-bindings/build.rs::is_cu_bridge`: cu-bridge ships its Driver
+/// API declarations under `bridge/runtime`, which native CUDA toolkits do not
+/// have.
+pub(super) fn is_cu_bridge_include_dir(include_dir: &Path) -> bool {
+    include_dir
+        .join("bridge/runtime/cuda_driver_wrapper.h")
+        .is_file()
+}
+
+/// Resolve the MXMACA SDK root for doctor the way codegen does.
+///
+/// `MACA_PATH` (environment or project config) wins. When it is unset but the
+/// resolved CUDA toolkit is the SDK's `<MACA>/tools/cu-bridge`, infer the SDK
+/// root from that layout for reporting; codegen itself only passes
+/// `--maca-path` when `MACA_PATH` is configured, so an inferred root is
+/// informational.
+pub(super) fn resolve_maca_sdk_root(ctx: &Context, toolkit_root: &Path) -> Option<PathBuf> {
+    if let Some(value) = inherited_or_configured_env(ctx, "MACA_PATH")
+        && !value.trim().is_empty()
+    {
+        return Some(PathBuf::from(value));
+    }
+    let inferred = toolkit_root.parent()?.parent()?.to_path_buf();
+    let looks_like_sdk = inferred.join("mxgpu_llvm").is_dir()
+        || inferred.join("include").is_dir()
+        || inferred.join("Version.txt").is_file();
+    looks_like_sdk.then_some(inferred)
+}
+
+/// Resolve the `mxcc` binary for doctor with the same precedence as
+/// `BackendOptions::from_env` and `maca::resolve_mxcc`:
+/// `CUDA_OXIDE_MXCC`, then `$MACA_PATH/mxgpu_llvm/bin/mxcc`, then `mxcc` on
+/// `PATH`.
+pub(super) fn resolve_maca_mxcc(ctx: &Context) -> Option<PathBuf> {
+    if let Some(value) = inherited_or_configured_env(ctx, "CUDA_OXIDE_MXCC") {
+        let value = value.trim();
+        if !value.is_empty() {
+            let path = PathBuf::from(value);
+            if path.components().count() > 1 {
+                return Some(path);
+            }
+            return super::toolkit::find_executable(value, &[]).or(Some(path));
+        }
+    }
+    if let Some(value) = inherited_or_configured_env(ctx, "MACA_PATH")
+        && !value.trim().is_empty()
+    {
+        return Some(PathBuf::from(value).join("mxgpu_llvm/bin/mxcc"));
+    }
+    super::toolkit::find_executable("mxcc", &[])
+}
+
+/// Summarize `mx-smi -L` output for doctor's informational GPU check.
+///
+/// Typical output has one `GPU#<n> <model> <pci> ...` line per device. When
+/// every line names the same model, report `Nx <model>`; otherwise keep the
+/// distinct descriptions so mixed systems are not misrepresented.
+pub(super) fn parse_maca_gpu_list(stdout: &str) -> Option<String> {
+    let lines: Vec<&str> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let models: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let first = parts.next()?;
+            first.starts_with("GPU#").then(|| parts.next()).flatten()
+        })
+        .collect();
+    if !models.is_empty() {
+        if models.iter().all(|model| *model == models[0]) {
+            return Some(format!("{}x {}", models.len(), models[0]));
+        }
+        return Some(models.join(", "));
+    }
+    Some(lines[0].to_string())
+}
+
 /// Parsed contents of a `rust-toolchain.toml` pin.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RustToolchainPin {
@@ -361,22 +489,87 @@ pub(super) fn backend_source_check(
 /// Validate the development environment.
 ///
 /// Checks for: Rust toolchain (`rustc`), `rust-toolchain.toml`, the codegen
-/// backend `.so` (informational), CUDA headers (`cuda.h`), CUDA toolkit
-/// (`nvcc`, libNVVM, nvJitLink, libdevice), LLVM (`llc`), clang/libclang,
-/// the NVIDIA driver / GPU (informational), and optionally `cuda-gdb` /
-/// `compute-sanitizer` / the `wild` host linker.
+/// backend `.so` (informational), CUDA headers (`cuda.h`), and then the
+/// toolchain for the selected target backend:
+///
+/// - CUDA: `nvcc`, libNVVM, nvJitLink, libdevice, LLVM (`llc`), clang,
+///   the NVIDIA driver / GPU (informational), and optionally `cuda-gdb` /
+///   `compute-sanitizer`.
+/// - MXMACA: SDK root (`MACA_PATH`), `mxcc`, the MetaX driver / GPU
+///   (informational), plus clang/libclang for host bindings.
+///
+/// The target backend comes from `--target`, `CUDA_OXIDE_TARGET_BACKEND`, or
+/// project config; when none is set, a `cu-bridge` toolkit selects `maca`
+/// automatically. The `wild` host linker remains an optional check.
 /// Exits non-zero if any required check fails.
 ///
 /// Doctor itself needs neither the CUDA toolkit nor a driver: every check
 /// is a subprocess, a filesystem probe, or a runtime `dlopen`, and the
 /// caller resolves the context via [`resolve_passive_context`] so nothing is
 /// built first. This is what lets it diagnose a bare machine (issue #87).
-pub fn doctor(ctx: &Context) {
+pub fn doctor(ctx: &Context, explicit_target: Option<&str>) {
     println!("cargo-oxide environment check");
     println!("==============================");
     println!();
 
     let mut ok = true;
+
+    // 0. Target backend. Resolve the toolkit first so an MXMACA cu-bridge
+    // install can auto-select `maca` when neither the CLI nor the environment
+    // or project config names a backend.
+    let target_dir_override = std::env::var("CUDA_TOOLKIT_TARGET_DIR").ok();
+    let toolkit_choice = resolve_cuda_toolkit(
+        |key| std::env::var_os(key),
+        |root| validate_cuda_toolkit(root, target_dir_override.as_deref()),
+    );
+    let header_candidates = cuda_header_candidates(
+        &toolkit_choice.root,
+        target_dir_override.as_deref(),
+        std::env::consts::ARCH,
+        std::env::consts::OS,
+    );
+    let header_path = header_candidates.iter().find(|path| path.is_file());
+    let toolkit_is_cu_bridge = header_path
+        .and_then(|path| path.parent())
+        .is_some_and(is_cu_bridge_include_dir);
+
+    let inherited_target = std::env::var(TARGET_BACKEND_ENV).ok();
+    let configured_target = project_config_env(ctx, TARGET_BACKEND_ENV);
+    let target_setting = explicit_target
+        .map(|value| (value, "--target"))
+        .or_else(|| {
+            inherited_target
+                .as_deref()
+                .map(|value| (value, TARGET_BACKEND_ENV))
+        })
+        .or_else(|| configured_target.map(|value| (value, "project config")));
+    print!("Target backend... ");
+    let target_backend = match target_setting {
+        Some((value, source)) => match resolve_target_backend(Some(value), None, None) {
+            Ok(backend) => {
+                println!("✓ {backend} (via {source})");
+                backend
+            }
+            Err(error) => {
+                println!("✗ {error}");
+                ok = false;
+                if toolkit_is_cu_bridge {
+                    "maca".to_string()
+                } else {
+                    "cuda".to_string()
+                }
+            }
+        },
+        None if toolkit_is_cu_bridge => {
+            println!("✓ maca (auto-detected from MXMACA cu-bridge toolkit)");
+            "maca".to_string()
+        }
+        None => {
+            println!("✓ cuda");
+            "cuda".to_string()
+        }
+    };
+    let maca_target = target_backend == "maca";
 
     // 1. Rust toolchain
     print!("Rust toolchain... ");
@@ -441,31 +634,29 @@ pub fn doctor(ctx: &Context) {
     // 4. CUDA headers (cuda.h). The host `cuda-bindings` crate cannot build
     // without them; cargo-oxide itself deliberately can, which is what makes
     // this check reachable on a toolkit-less machine instead of dying inside
-    // cuda-bindings' build script (issue #87).
+    // cuda-bindings' build script (issue #87). MXMACA ships compatible
+    // headers in `tools/cu-bridge`.
     print!("CUDA headers (cuda.h)... ");
-    let target_dir_override = std::env::var("CUDA_TOOLKIT_TARGET_DIR").ok();
-    let toolkit_choice = resolve_cuda_toolkit(
-        |key| std::env::var_os(key),
-        |root| validate_cuda_toolkit(root, target_dir_override.as_deref()),
-    );
-    let header_candidates = cuda_header_candidates(
-        &toolkit_choice.root,
-        target_dir_override.as_deref(),
-        std::env::consts::ARCH,
-        std::env::consts::OS,
-    );
-    match (
-        &toolkit_choice.source,
-        header_candidates.iter().find(|path| path.is_file()),
-    ) {
+    match (&toolkit_choice.source, header_path) {
         (ToolkitSource::Explicit(var), Some(found)) => {
-            println!("✓ {} (via {var})", found.display());
+            if toolkit_is_cu_bridge {
+                println!("✓ {} (MXMACA cu-bridge; via {var})", found.display());
+            } else {
+                println!("✓ {} (via {var})", found.display());
+            }
         }
         (ToolkitSource::Discovered, Some(found)) => {
-            println!(
-                "✓ {} (discovered; neither CUDA_TOOLKIT_PATH nor CUDA_HOME is set)",
-                found.display()
-            );
+            if toolkit_is_cu_bridge {
+                println!(
+                    "✓ {} (MXMACA cu-bridge, discovered; neither CUDA_TOOLKIT_PATH nor CUDA_HOME is set)",
+                    found.display()
+                );
+            } else {
+                println!(
+                    "✓ {} (discovered; neither CUDA_TOOLKIT_PATH nor CUDA_HOME is set)",
+                    found.display()
+                );
+            }
         }
         _ => {
             println!(
@@ -486,198 +677,211 @@ pub fn doctor(ctx: &Context) {
                     eprintln!("    {reason}");
                 }
             }
-            eprintln!("  Host crates (cuda-bindings) cannot build without cuda.h. Set");
-            eprintln!("  CUDA_TOOLKIT_PATH or CUDA_HOME to a CUDA 13.0+ toolkit install");
-            eprintln!("  root; when neither is set, these roots are tried in order:");
-            for candidate in DEFAULT_TOOLKIT_CANDIDATES {
-                eprintln!("    {candidate}");
-            }
-            ok = false;
-        }
-    }
-
-    // 5. CUDA toolkit -- same discovery order as `cuda.h`, libNVVM, libdevice
-    // and `compute-sanitizer` below. `nvcc` lives in the toolkit's `bin/`, so
-    // probing PATH alone reported the toolkit missing on exactly the install
-    // this project documents: CUDA_HOME set, toolkit not on PATH.
-    print!("CUDA toolkit (nvcc)... ");
-    match doctor_toolkit_tool(ctx, "nvcc") {
-        Some(path) => match Command::new(&path).arg("--version").output() {
-            Ok(output) if output.status.success() => {
-                let version = String::from_utf8_lossy(&output.stdout);
-                if let Some(line) = version.lines().find(|l| l.contains("release")) {
-                    println!("✓ {} ({})", line.trim(), path.display());
-                } else {
-                    println!("✓ {}", path.display());
+            if maca_target {
+                eprintln!("  Target backend is maca: set CUDA_TOOLKIT_PATH (or CUDA_HOME) to");
+                eprintln!("  $MACA_PATH/tools/cu-bridge (the SDK's CUDA compatibility headers).");
+            } else {
+                eprintln!("  Host crates (cuda-bindings) cannot build without cuda.h. Set");
+                eprintln!("  CUDA_TOOLKIT_PATH or CUDA_HOME to a CUDA 13.0+ toolkit install");
+                eprintln!("  root; when neither is set, these roots are tried in order:");
+                for candidate in DEFAULT_TOOLKIT_CANDIDATES {
+                    eprintln!("    {candidate}");
                 }
             }
-            _ => println!("✓ {}", path.display()),
-        },
-        None => {
-            let toolkit = cuda_toolkit_root(|key| {
-                std::env::var(key)
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .or_else(|| project_config_env(ctx, key).map(str::to_owned))
-            });
-            println!("✗ nvcc not found");
-            eprintln!(
-                "  Probed PATH, {}/bin/nvcc, and the standard install roots.",
-                toolkit.display()
-            );
-            eprintln!("  Set CUDA_TOOLKIT_PATH or CUDA_HOME to a CUDA 13.0+ toolkit install");
-            eprintln!("  root; when neither is set, these roots are tried in order:");
-            for candidate in DEFAULT_TOOLKIT_CANDIDATES {
-                eprintln!("    {candidate}");
+            ok = false;
+        }
+    }
+
+    if maca_target {
+        doctor_maca_toolchain_checks(ctx, &toolkit_choice.root, &mut ok);
+    } else {
+        // 5. CUDA toolkit -- same discovery order as `cuda.h`, libNVVM, libdevice
+        // and `compute-sanitizer` below. `nvcc` lives in the toolkit's `bin/`, so
+        // probing PATH alone reported the toolkit missing on exactly the install
+        // this project documents: CUDA_HOME set, toolkit not on PATH.
+        print!("CUDA toolkit (nvcc)... ");
+        match doctor_toolkit_tool(ctx, "nvcc") {
+            Some(path) => match Command::new(&path).arg("--version").output() {
+                Ok(output) if output.status.success() => {
+                    let version = String::from_utf8_lossy(&output.stdout);
+                    if let Some(line) = version.lines().find(|l| l.contains("release")) {
+                        println!("✓ {} ({})", line.trim(), path.display());
+                    } else {
+                        println!("✓ {}", path.display());
+                    }
+                }
+                _ => println!("✓ {}", path.display()),
+            },
+            None => {
+                let toolkit = cuda_toolkit_root(|key| {
+                    std::env::var(key)
+                        .ok()
+                        .filter(|value| !value.trim().is_empty())
+                        .or_else(|| project_config_env(ctx, key).map(str::to_owned))
+                });
+                println!("✗ nvcc not found");
+                eprintln!(
+                    "  Probed PATH, {}/bin/nvcc, and the standard install roots.",
+                    toolkit.display()
+                );
+                eprintln!("  Set CUDA_TOOLKIT_PATH or CUDA_HOME to a CUDA 13.0+ toolkit install");
+                eprintln!("  root; when neither is set, these roots are tried in order:");
+                for candidate in DEFAULT_TOOLKIT_CANDIDATES {
+                    eprintln!("    {candidate}");
+                }
+                ok = false;
             }
-            ok = false;
         }
-    }
 
-    // 5b. libNVVM + nvJitLink + libdevice (only required when a kernel uses
-    // CUDA libdevice math, e.g. sin/cos/exp/pow). All three ship with the
-    // CUDA Toolkit; checking them here surfaces missing or split packagings
-    // before a runtime failure inside `cuda_host::ltoir::load_kernel_module`.
-    print!("libNVVM (libnvvm.so)... ");
-    match libnvvm_sys::LibNvvm::load() {
-        Ok(nvvm) => match nvvm.version() {
-            Ok((major, minor)) => println!("✓ libNVVM {}.{}", major, minor),
-            Err(_) => println!("✓ (version query failed but library loaded)"),
-        },
-        Err(e) => {
-            println!("✗ {}", e);
-            eprintln!("  Required only when kernels call CUDA libdevice math");
-            eprintln!("  (sin/cos/exp/pow/...). Ships with the CUDA Toolkit at");
-            eprintln!("  <CUDA>/nvvm/lib64/libnvvm.so. No separate download.");
-            ok = false;
+        // 5b. libNVVM + nvJitLink + libdevice (only required when a kernel uses
+        // CUDA libdevice math, e.g. sin/cos/exp/pow). All three ship with the
+        // CUDA Toolkit; checking them here surfaces missing or split packagings
+        // before a runtime failure inside `cuda_host::ltoir::load_kernel_module`.
+        print!("libNVVM (libnvvm.so)... ");
+        match libnvvm_sys::LibNvvm::load() {
+            Ok(nvvm) => match nvvm.version() {
+                Ok((major, minor)) => println!("✓ libNVVM {}.{}", major, minor),
+                Err(_) => println!("✓ (version query failed but library loaded)"),
+            },
+            Err(e) => {
+                println!("✗ {}", e);
+                eprintln!("  Required only when kernels call CUDA libdevice math");
+                eprintln!("  (sin/cos/exp/pow/...). Ships with the CUDA Toolkit at");
+                eprintln!("  <CUDA>/nvvm/lib64/libnvvm.so. No separate download.");
+                ok = false;
+            }
         }
-    }
 
-    print!("nvJitLink (libnvJitLink.so)... ");
-    match nvjitlink_sys::LibNvJitLink::load() {
-        Ok(nvj) => match nvj.version() {
-            Some((major, minor)) => println!("✓ nvJitLink {}.{}", major, minor),
-            None => println!("✓ (version symbol not exported on this CTK)"),
-        },
-        Err(e) => {
-            println!("✗ {}", e);
-            eprintln!("  Required only when kernels call CUDA libdevice math.");
-            eprintln!("  Ships with the CUDA Toolkit at <CUDA>/lib64/libnvJitLink.so,");
-            eprintln!("  or <CUDA>/lib/ in conda-forge and nixpkgs layouts.");
-            ok = false;
+        print!("nvJitLink (libnvJitLink.so)... ");
+        match nvjitlink_sys::LibNvJitLink::load() {
+            Ok(nvj) => match nvj.version() {
+                Some((major, minor)) => println!("✓ nvJitLink {}.{}", major, minor),
+                None => println!("✓ (version symbol not exported on this CTK)"),
+            },
+            Err(e) => {
+                println!("✗ {}", e);
+                eprintln!("  Required only when kernels call CUDA libdevice math.");
+                eprintln!("  Ships with the CUDA Toolkit at <CUDA>/lib64/libnvJitLink.so,");
+                eprintln!("  or <CUDA>/lib/ in conda-forge and nixpkgs layouts.");
+                ok = false;
+            }
         }
-    }
 
-    print!("libdevice (libdevice.10.bc)... ");
-    match libnvvm_sys::find_libdevice() {
-        Ok(path) => println!("✓ {}", path.display()),
-        Err(e) => {
-            println!("✗ {}", e);
-            eprintln!("  Required only when kernels call CUDA libdevice math.");
-            eprintln!("  Ships with the CUDA Toolkit at");
-            eprintln!("  <CUDA>/nvvm/libdevice/libdevice.10.bc. Override the search");
-            eprintln!("  with `CUDA_OXIDE_LIBDEVICE=<path>` if you have it elsewhere.");
-            ok = false;
+        print!("libdevice (libdevice.10.bc)... ");
+        match libnvvm_sys::find_libdevice() {
+            Ok(path) => println!("✓ {}", path.display()),
+            Err(e) => {
+                println!("✗ {}", e);
+                eprintln!("  Required only when kernels call CUDA libdevice math.");
+                eprintln!("  Ships with the CUDA Toolkit at");
+                eprintln!("  <CUDA>/nvvm/libdevice/libdevice.10.bc. Override the search");
+                eprintln!("  with `CUDA_OXIDE_LIBDEVICE=<path>` if you have it elsewhere.");
+                ok = false;
+            }
         }
-    }
 
-    // 6. llc (LLVM static compiler for PTX)
-    //
-    // cuda-oxide requires LLVM 21+: earlier releases reject modern TMA /
-    // tcgen05 / WGMMA intrinsic signatures. Probe in the same order as the
-    // pipeline:
-    //   1. `CUDA_OXIDE_LLC` (caller-supplied override)
-    //   2. Rust toolchain's `llvm-tools` component (auto-installed via rustup)
-    //   3. `llc-23`, `llc-22`, `llc-21`, `llc` on `PATH`
-    // Whatever we pick, reject if the major version is < 21.
-    print!("llc (LLVM)... ");
+        // 6. llc (LLVM static compiler for PTX)
+        //
+        // cuda-oxide requires LLVM 21+: earlier releases reject modern TMA /
+        // tcgen05 / WGMMA intrinsic signatures. Probe in the same order as the
+        // pipeline:
+        //   1. `CUDA_OXIDE_LLC` (caller-supplied override)
+        //   2. Rust toolchain's `llvm-tools` component (auto-installed via rustup)
+        //   3. `llc-23`, `llc-22`, `llc-21`, `llc` on `PATH`
+        // Whatever we pick, reject if the major version is < 21.
+        print!("llc (LLVM)... ");
 
-    // The pipeline's primary entry: the `llc` bundled with the pinned Rust
-    // toolchain's `llvm-tools` component. Built with the NVPTX backend
-    // enabled, so the typical novice path is `rustup component add llvm-tools`
-    // and that's it. Surface the absolute path so doctor's output matches
-    // what the pipeline actually invokes.
-    let rustup_llc_path: Option<String> = Command::new("rustc")
-        .args(["--print", "sysroot", "--print", "host-tuple"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|output| {
-            let stdout = String::from_utf8(output.stdout).ok()?;
-            let mut lines = stdout.lines();
-            let sysroot = lines.next()?;
-            let host = lines.next()?;
-            let llc_name = crate::platform::executable_filename("llc", host);
-            let path: std::path::PathBuf = [sysroot, "lib", "rustlib", host, "bin", &llc_name]
-                .iter()
-                .collect();
-            path.is_file()
-                .then(|| path.to_str().map(str::to_string))
-                .flatten()
-        });
-
-    let mut candidates: Vec<String> = Vec::new();
-    if let Ok(env_llc) = std::env::var("CUDA_OXIDE_LLC") {
-        candidates.push(env_llc);
-    }
-    if let Some(rustup) = rustup_llc_path.clone() {
-        candidates.push(rustup);
-    }
-    for name in ["llc-23", "llc-22", "llc-21", "llc"] {
-        candidates.push(name.to_string());
-    }
-
-    let llc_pick = candidates.iter().find_map(|candidate| {
-        Command::new(candidate)
-            .arg("--version")
+        // The pipeline's primary entry: the `llc` bundled with the pinned Rust
+        // toolchain's `llvm-tools` component. Built with the NVPTX backend
+        // enabled, so the typical novice path is `rustup component add llvm-tools`
+        // and that's it. Surface the absolute path so doctor's output matches
+        // what the pipeline actually invokes.
+        let rustup_llc_path: Option<String> = Command::new("rustc")
+            .args(["--print", "sysroot", "--print", "host-tuple"])
             .output()
             .ok()
             .filter(|o| o.status.success())
-            .map(|o| {
-                (
-                    candidate.clone(),
-                    String::from_utf8_lossy(&o.stdout).into_owned(),
-                )
-            })
-    });
-    match llc_pick {
-        Some((binary, stdout)) => {
-            let banner = stdout
-                .lines()
-                .find(|l| l.contains("LLVM version"))
-                .unwrap_or("(version unknown)")
-                .trim()
-                .to_string();
-            let major = banner
-                .split("LLVM version")
-                .nth(1)
-                .and_then(|rest| rest.trim().split('.').next())
-                .and_then(|s| s.parse::<u32>().ok());
-            match major {
-                Some(v) if v >= 21 => println!("✓ {} ({})", banner, binary),
-                Some(v) => {
-                    println!("✗ {} ({}) — need LLVM 21+", banner, binary);
-                    eprintln!(
-                        "  Your `{}` reports LLVM {}, which rejects the TMA / tcgen05 /",
-                        binary, v
-                    );
-                    eprintln!("  WGMMA intrinsic signatures cuda-oxide emits. Install a newer");
-                    eprintln!("  toolchain (`rustup component add llvm-tools` is usually enough,");
-                    eprintln!("  or `sudo apt install llvm-21`) and either add it to PATH or set");
-                    eprintln!("  `CUDA_OXIDE_LLC=/path/to/llc`.");
-                    ok = false;
-                }
-                None => println!("✓ {} ({}, version could not be parsed)", banner, binary),
-            }
+            .and_then(|output| {
+                let stdout = String::from_utf8(output.stdout).ok()?;
+                let mut lines = stdout.lines();
+                let sysroot = lines.next()?;
+                let host = lines.next()?;
+                let llc_name = crate::platform::executable_filename("llc", host);
+                let path: std::path::PathBuf = [sysroot, "lib", "rustlib", host, "bin", &llc_name]
+                    .iter()
+                    .collect();
+                path.is_file()
+                    .then(|| path.to_str().map(str::to_string))
+                    .flatten()
+            });
+
+        let mut candidates: Vec<String> = Vec::new();
+        if let Ok(env_llc) = std::env::var("CUDA_OXIDE_LLC") {
+            candidates.push(env_llc);
         }
-        None => {
-            println!("✗ llc not found");
-            eprintln!("  cuda-oxide probes (in order): $CUDA_OXIDE_LLC, the Rust toolchain's");
-            eprintln!("  llvm-tools llc, then llc-23/llc-22/llc-21/llc on PATH. Easiest fix:");
-            eprintln!("    rustup component add llvm-tools");
-            eprintln!("  Alternative: `sudo apt install llvm-21` (older versions reject");
-            eprintln!("  modern TMA / tcgen05 / WGMMA intrinsics).");
-            ok = false;
+        if let Some(rustup) = rustup_llc_path.clone() {
+            candidates.push(rustup);
+        }
+        for name in ["llc-23", "llc-22", "llc-21", "llc"] {
+            candidates.push(name.to_string());
+        }
+
+        let llc_pick = candidates.iter().find_map(|candidate| {
+            Command::new(candidate)
+                .arg("--version")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| {
+                    (
+                        candidate.clone(),
+                        String::from_utf8_lossy(&o.stdout).into_owned(),
+                    )
+                })
+        });
+        match llc_pick {
+            Some((binary, stdout)) => {
+                let banner = stdout
+                    .lines()
+                    .find(|l| l.contains("LLVM version"))
+                    .unwrap_or("(version unknown)")
+                    .trim()
+                    .to_string();
+                let major = banner
+                    .split("LLVM version")
+                    .nth(1)
+                    .and_then(|rest| rest.trim().split('.').next())
+                    .and_then(|s| s.parse::<u32>().ok());
+                match major {
+                    Some(v) if v >= 21 => println!("✓ {} ({})", banner, binary),
+                    Some(v) => {
+                        println!("✗ {} ({}) — need LLVM 21+", banner, binary);
+                        eprintln!(
+                            "  Your `{}` reports LLVM {}, which rejects the TMA / tcgen05 /",
+                            binary, v
+                        );
+                        eprintln!("  WGMMA intrinsic signatures cuda-oxide emits. Install a newer");
+                        eprintln!(
+                            "  toolchain (`rustup component add llvm-tools` is usually enough,"
+                        );
+                        eprintln!(
+                            "  or `sudo apt install llvm-21`) and either add it to PATH or set"
+                        );
+                        eprintln!("  `CUDA_OXIDE_LLC=/path/to/llc`.");
+                        ok = false;
+                    }
+                    None => println!("✓ {} ({}, version could not be parsed)", banner, binary),
+                }
+            }
+            None => {
+                println!("✗ llc not found");
+                eprintln!("  cuda-oxide probes (in order): $CUDA_OXIDE_LLC, the Rust toolchain's");
+                eprintln!("  llvm-tools llc, then llc-23/llc-22/llc-21/llc on PATH. Easiest fix:");
+                eprintln!("    rustup component add llvm-tools");
+                eprintln!("  Alternative: `sudo apt install llvm-21` (older versions reject");
+                eprintln!("  modern TMA / tcgen05 / WGMMA intrinsics).");
+                ok = false;
+            }
         }
     }
 
@@ -696,14 +900,24 @@ pub fn doctor(ctx: &Context) {
         "clang-16", "clang-15",
     ];
 
-    match clang_resource_dir(&clangs) {
-        Some((name, ref dir))
-            if std::path::Path::new(&format!("{}/include/stddef.h", dir)).exists() =>
-        {
-            println!("✓ {dir} (via {name})");
+    let mut clang_resource =
+        clang_resource_dir(&clangs).map(|(name, dir)| (dir, format!("via {name}")));
+    if clang_resource.is_none() {
+        let search_roots = vec![
+            PathBuf::from("/usr/lib"),
+            PathBuf::from("/usr/lib64"),
+            PathBuf::from("/usr/local/lib"),
+        ];
+        clang_resource = installed_clang_resource_dir(&search_roots)
+            .map(|dir| dir.display().to_string())
+            .map(|dir| (dir, "installed LLVM resource headers".to_string()));
+    }
+    match clang_resource {
+        Some((dir, origin)) if Path::new(&dir).join("include/stddef.h").is_file() => {
+            println!("✓ {dir} ({origin})");
         }
-        Some((name, ref dir)) => {
-            println!("✗ resource dir present but `include/stddef.h` missing: {dir} (via {name})");
+        Some((dir, origin)) => {
+            println!("✗ resource dir present but `include/stddef.h` missing: {dir} ({origin})");
             eprintln!("  Host `cuda-bindings` uses bindgen, which needs clang's own stddef.h.");
             eprintln!("  Install the matching dev headers: sudo apt install clang-21");
             eprintln!("  (or libclang-common-21-dev)");
@@ -720,78 +934,80 @@ pub fn doctor(ctx: &Context) {
         }
     }
 
-    // 8. NVIDIA driver / GPU. Informational, not fatal: only `cargo oxide
-    // run` (kernel execution) needs a driver. Cross-compiling and GPU-less
-    // CI boxes are supported workflows (`build`/`pipeline` work fine), and
-    // the examples-compile CI job is exactly that.
-    print!("NVIDIA driver / GPU... ");
-    match query_gpu_name_cap_and_driver() {
-        Some((name, (major, minor), driver)) => {
-            println!(
-                "✓ {} (compute capability {}.{}, driver {})",
-                name, major, minor, driver
-            );
-        }
-        None => {
-            // Some containers mount the kernel driver without shipping
-            // nvidia-smi; /proc distinguishes "driver loaded, tool broken"
-            // from "no driver at all".
-            if Path::new("/proc/driver/nvidia/version").exists() {
-                println!("- driver loaded, but nvidia-smi is missing or not reporting a GPU");
-                eprintln!("  A kernel-mode NVIDIA driver is present (/proc/driver/nvidia/");
-                eprintln!("  version), but `nvidia-smi` did not report a usable GPU.");
-                eprintln!("  `cargo oxide run` may still work; arch auto-detection will fall");
-                eprintln!("  back to the backend default (override with --arch=<sm_XX>).");
-            } else {
-                println!("- no NVIDIA driver detected");
-                eprintln!("  Only `cargo oxide run` (kernel execution) needs the driver;");
-                eprintln!("  `cargo oxide build` and `pipeline` work without one.");
+    if !maca_target {
+        // 8. NVIDIA driver / GPU. Informational, not fatal: only `cargo oxide
+        // run` (kernel execution) needs a driver. Cross-compiling and GPU-less
+        // CI boxes are supported workflows (`build`/`pipeline` work fine), and
+        // the examples-compile CI job is exactly that.
+        print!("NVIDIA driver / GPU... ");
+        match query_gpu_name_cap_and_driver() {
+            Some((name, (major, minor), driver)) => {
+                println!(
+                    "✓ {} (compute capability {}.{}, driver {})",
+                    name, major, minor, driver
+                );
             }
-        }
-    }
-
-    // 9. cuda-gdb (optional) -- same discovery order as `debug`, which is the
-    // command this line is predicting. Probing PATH alone made doctor report a
-    // cuda-gdb missing that `cargo oxide debug` would have found.
-    print!("cuda-gdb (optional)... ");
-    match doctor_toolkit_tool(ctx, "cuda-gdb") {
-        Some(path) => match Command::new(&path).arg("--version").output() {
-            Ok(output) if output.status.success() => {
-                let version = String::from_utf8_lossy(&output.stdout);
-                if let Some(line) = version.lines().next() {
-                    println!("✓ {} ({})", line.trim(), path.display());
+            None => {
+                // Some containers mount the kernel driver without shipping
+                // nvidia-smi; /proc distinguishes "driver loaded, tool broken"
+                // from "no driver at all".
+                if Path::new("/proc/driver/nvidia/version").exists() {
+                    println!("- driver loaded, but nvidia-smi is missing or not reporting a GPU");
+                    eprintln!("  A kernel-mode NVIDIA driver is present (/proc/driver/nvidia/");
+                    eprintln!("  version), but `nvidia-smi` did not report a usable GPU.");
+                    eprintln!("  `cargo oxide run` may still work; arch auto-detection will fall");
+                    eprintln!("  back to the backend default (override with --arch=<sm_XX>).");
                 } else {
-                    println!("✓ {}", path.display());
+                    println!("- no NVIDIA driver detected");
+                    eprintln!("  Only `cargo oxide run` (kernel execution) needs the driver;");
+                    eprintln!("  `cargo oxide build` and `pipeline` work without one.");
                 }
             }
-            _ => println!("✓ {}", path.display()),
-        },
-        None => println!("- not found (only needed for `cargo oxide debug`)"),
-    }
+        }
 
-    // 10. compute-sanitizer (optional) — same discovery order as `sanitize`
-    print!("compute-sanitizer (optional)... ");
-    match doctor_toolkit_tool(ctx, "compute-sanitizer") {
-        Some(path) => match Command::new(&path).arg("--version").output() {
-            Ok(output) if output.status.success() => {
-                let version = String::from_utf8_lossy(&output.stdout);
-                // `compute-sanitizer --version` prints a banner and a
-                // copyright line before the actual "Version ..." line.
-                let line = version
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| line.starts_with("Version"))
-                    .or_else(|| version.lines().next().map(str::trim));
-                if let Some(line) = line {
-                    println!("✓ {} ({})", line, path.display());
-                } else {
-                    println!("✓ {}", path.display());
+        // 9. cuda-gdb (optional) -- same discovery order as `debug`, which is the
+        // command this line is predicting. Probing PATH alone made doctor report a
+        // cuda-gdb missing that `cargo oxide debug` would have found.
+        print!("cuda-gdb (optional)... ");
+        match doctor_toolkit_tool(ctx, "cuda-gdb") {
+            Some(path) => match Command::new(&path).arg("--version").output() {
+                Ok(output) if output.status.success() => {
+                    let version = String::from_utf8_lossy(&output.stdout);
+                    if let Some(line) = version.lines().next() {
+                        println!("✓ {} ({})", line.trim(), path.display());
+                    } else {
+                        println!("✓ {}", path.display());
+                    }
                 }
+                _ => println!("✓ {}", path.display()),
+            },
+            None => println!("- not found (only needed for `cargo oxide debug`)"),
+        }
+
+        // 10. compute-sanitizer (optional) — same discovery order as `sanitize`
+        print!("compute-sanitizer (optional)... ");
+        match doctor_toolkit_tool(ctx, "compute-sanitizer") {
+            Some(path) => match Command::new(&path).arg("--version").output() {
+                Ok(output) if output.status.success() => {
+                    let version = String::from_utf8_lossy(&output.stdout);
+                    // `compute-sanitizer --version` prints a banner and a
+                    // copyright line before the actual "Version ..." line.
+                    let line = version
+                        .lines()
+                        .map(str::trim)
+                        .find(|line| line.starts_with("Version"))
+                        .or_else(|| version.lines().next().map(str::trim));
+                    if let Some(line) = line {
+                        println!("✓ {} ({})", line, path.display());
+                    } else {
+                        println!("✓ {}", path.display());
+                    }
+                }
+                _ => println!("✓ {}", path.display()),
+            },
+            None => {
+                println!("- not found (only needed for `cargo oxide sanitize`)");
             }
-            _ => println!("✓ {}", path.display()),
-        },
-        None => {
-            println!("- not found (only needed for `cargo oxide sanitize`)");
         }
     }
 
@@ -847,6 +1063,101 @@ pub fn doctor(ctx: &Context) {
     } else {
         println!("❌ Some checks failed. Fix the issues above and re-run `cargo oxide doctor`.");
         std::process::exit(1);
+    }
+}
+
+/// MXMACA toolchain checks that replace the NVIDIA-only steps of doctor.
+fn doctor_maca_toolchain_checks(ctx: &Context, toolkit_root: &Path, ok: &mut bool) {
+    print!("NVIDIA CUDA tools... ");
+    println!("- skipped for target maca (uses mxcc)");
+
+    print!("MXMACA SDK... ");
+    let configured_maca_path =
+        inherited_or_configured_env(ctx, "MACA_PATH").filter(|value| !value.trim().is_empty());
+    if let Some(root) = resolve_maca_sdk_root(ctx, toolkit_root) {
+        let valid = root.is_dir()
+            && (root.join("mxgpu_llvm").is_dir()
+                || root.join("include").is_dir()
+                || root.join("Version.txt").is_file());
+        if valid {
+            if configured_maca_path.is_some() {
+                println!("✓ {}", root.display());
+            } else {
+                println!("✓ {} (inferred from cu-bridge toolkit)", root.display());
+            }
+        } else {
+            println!("✗ {} is not an MXMACA SDK root", root.display());
+            eprintln!(
+                "  Set MACA_PATH to the SDK root (the directory containing include/ and mxgpu_llvm/)."
+            );
+            *ok = false;
+        }
+    } else {
+        println!("- MACA_PATH is not set; mxcc will be resolved from PATH");
+    }
+
+    print!("mxcc (MXMACA compiler)... ");
+    match resolve_maca_mxcc(ctx) {
+        Some(mxcc) => match Command::new(&mxcc).arg("--version").output() {
+            Ok(output) if output.status.success() => {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                match stdout
+                    .lines()
+                    .next()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                {
+                    Some(line) => println!("✓ {line} ({})", mxcc.display()),
+                    None => println!("✓ {}", mxcc.display()),
+                }
+            }
+            Ok(output) => {
+                println!(
+                    "✗ {} --version failed with {}",
+                    mxcc.display(),
+                    output.status
+                );
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if !stderr.trim().is_empty() {
+                    eprintln!("  {}", stderr.trim());
+                }
+                *ok = false;
+            }
+            Err(error) => {
+                println!("✗ could not run {}: {error}", mxcc.display());
+                eprintln!(
+                    "  Set MACA_PATH to the MXMACA SDK root or CUDA_OXIDE_MXCC to the mxcc binary."
+                );
+                *ok = false;
+            }
+        },
+        None => {
+            println!("✗ mxcc not found");
+            eprintln!(
+                "  Set MACA_PATH to the MXMACA SDK root, CUDA_OXIDE_MXCC to the mxcc binary,"
+            );
+            eprintln!("  or put mxgpu_llvm/bin/mxcc on PATH.");
+            *ok = false;
+        }
+    }
+
+    print!("MetaX driver / GPU... ");
+    match Command::new("mx-smi").arg("-L").output() {
+        Ok(output) if output.status.success() => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            match parse_maca_gpu_list(&stdout) {
+                Some(summary) => println!("✓ {summary} (via mx-smi)"),
+                None => {
+                    println!("- mx-smi reported no GPU");
+                    eprintln!("  Only `cargo oxide run` (kernel execution) needs a GPU.");
+                }
+            }
+        }
+        _ => {
+            println!("- mx-smi unavailable or no MetaX driver detected");
+            eprintln!("  Only `cargo oxide run` (kernel execution) needs the driver;");
+            eprintln!("  `cargo oxide build` and `pipeline` work without one.");
+        }
     }
 }
 
@@ -1002,7 +1313,9 @@ pub(super) fn cuda_toolkit_root(mut get_env: impl FnMut(&str) -> Option<String>)
 /// Accept `root` as a toolkit exactly as `validate_cuda_toolkit` does: it
 /// must be a directory holding a `cuda.h` in one of the layouts
 /// [`cuda_header_candidates`] lists, and that header's `CUDA_VERSION` must
-/// clear [`MIN_CUDA_VERSION`].
+/// clear [`MIN_CUDA_VERSION`]. MXMACA's `cu-bridge` wrapper headers publish
+/// no `CUDA_VERSION`; like `cuda-bindings/build.rs` they are accepted as the
+/// compatibility ABI cuda-bindings targets.
 pub(super) fn validate_cuda_toolkit(
     root: impl AsRef<Path>,
     target_dir_override: Option<&str>,
@@ -1020,6 +1333,9 @@ pub(super) fn validate_cuda_toolkit(
     let Some(header) = candidates.iter().find(|path| path.is_file()) else {
         return Err(format!("{} does not contain cuda.h", root.display()));
     };
+    if header.parent().is_some_and(is_cu_bridge_include_dir) {
+        return Ok(MIN_CUDA_VERSION);
+    }
     let contents = std::fs::read_to_string(header)
         .map_err(|error| format!("{} could not be read: {error}", header.display()))?;
     let version = cuda_version_from_header(&contents)

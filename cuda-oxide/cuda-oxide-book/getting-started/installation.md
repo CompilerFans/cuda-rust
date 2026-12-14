@@ -59,6 +59,10 @@ export BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/x86_64-linux-gnu/11/include \
 ### Running Examples
 
 ```bash
+# Check the environment (auto-detects maca from the cu-bridge toolkit,
+# or pass --target maca explicitly)
+cargo oxide doctor --target maca
+
 # Build and run with MXMACA backend
 cargo oxide run vecadd --target maca
 
@@ -67,6 +71,12 @@ cargo oxide run maca_gemm --target maca
 cargo oxide run maca_mma_smoke --target maca
 cargo oxide run maca_primitives_smoke --target maca --release
 cargo oxide run vecadd_bench --target maca
+
+# Show pipeline artifacts (LLVM IR, MXMACA device binary)
+cargo oxide pipeline vecadd --target maca
+
+# Run tests through the MXMACA backend
+cargo oxide test --target maca
 
 # Run the full test suite
 scripts/smoketest.sh -t maca

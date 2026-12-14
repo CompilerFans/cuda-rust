@@ -332,8 +332,10 @@ pub(super) fn standard_codegen_fingerprint_with_env(
     finish_codegen_fingerprint(hash)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pipeline_codegen_fingerprint(
     ctx: &Context,
+    target_backend: Option<&str>,
     no_fmad: bool,
     unchecked_indexing: bool,
     device_debug: DeviceDebug,
@@ -341,7 +343,7 @@ pub(super) fn pipeline_codegen_fingerprint(
     target_arch: Option<&str>,
     materialization: &MaterializationMode,
 ) -> String {
-    let target_backend = configured_target_backend_or_exit(ctx, None);
+    let target_backend = configured_target_backend_or_exit(ctx, target_backend);
     let base = standard_codegen_fingerprint(
         ctx,
         true,

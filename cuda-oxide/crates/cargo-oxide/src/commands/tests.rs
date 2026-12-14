@@ -1774,6 +1774,7 @@ fn pipeline_diagnostics_have_a_distinct_device_fingerprint() {
     );
     let pipeline = pipeline_codegen_fingerprint(
         &ctx,
+        None,
         false,
         false,
         DeviceDebug::Off,
@@ -4509,6 +4510,91 @@ fn validate_cuda_toolkit_applies_the_build_scripts_acceptance() {
     assert!(absent.contains("is not a directory"), "{absent}");
 
     fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn validate_cuda_toolkit_accepts_mxmaca_cu_bridge_without_cuda_version() {
+    let root = unique_temp_dir("cargo_oxide_cu_bridge_validate");
+    fs::create_dir_all(root.join("include/bridge/runtime")).unwrap();
+    let cuda_h = root.join("include/cuda.h");
+    fs::write(&cuda_h, "/* MXMACA cu-bridge wraps CUDA headers */\n").unwrap();
+    let root_str = root.to_str().unwrap().to_string();
+
+    assert!(!is_cu_bridge_include_dir(&root.join("include")));
+    let missing_version = validate_cuda_toolkit(&root_str, None).unwrap_err();
+    assert!(
+        missing_version.contains("could not find CUDA_VERSION"),
+        "{missing_version}"
+    );
+
+    fs::write(
+        root.join("include/bridge/runtime/cuda_driver_wrapper.h"),
+        "/* MXMACA driver wrapper */\n",
+    )
+    .unwrap();
+    assert!(is_cu_bridge_include_dir(&root.join("include")));
+    assert_eq!(validate_cuda_toolkit(&root_str, None), Ok(13_000));
+
+    fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn installed_clang_resource_dir_finds_llvm_layouts_without_a_clang_binary() {
+    let root = unique_temp_dir("cargo_oxide_clang_resource_fallback");
+    let llvm_lib = root.join("llvm-20/lib/clang/20");
+    fs::create_dir_all(llvm_lib.join("include")).unwrap();
+    fs::write(llvm_lib.join("include/stddef.h"), "/* stddef */\n").unwrap();
+    assert_eq!(
+        installed_clang_resource_dir(std::slice::from_ref(&root)),
+        Some(llvm_lib)
+    );
+
+    let direct_root = unique_temp_dir("cargo_oxide_clang_resource_direct");
+    let direct = direct_root.join("clang-like");
+    let direct_include = direct.join("include");
+    fs::create_dir_all(&direct_include).unwrap();
+    fs::write(direct_include.join("stddef.h"), "/* stddef */\n").unwrap();
+    assert_eq!(
+        installed_clang_resource_dir(std::slice::from_ref(&direct_root)),
+        Some(direct.clone())
+    );
+
+    let empty = unique_temp_dir("cargo_oxide_clang_resource_none");
+    fs::create_dir_all(&empty).unwrap();
+    assert_eq!(
+        installed_clang_resource_dir(std::slice::from_ref(&empty)),
+        None
+    );
+
+    fs::remove_dir_all(&root).ok();
+    fs::remove_dir_all(&direct_root).ok();
+    fs::remove_dir_all(&empty).ok();
+}
+
+#[test]
+fn parse_maca_gpu_list_summarizes_uniform_and_mixed_devices() {
+    assert_eq!(
+        parse_maca_gpu_list(
+            "mx-smi  version: 2.3.1\n\
+             GPU#0    MXC500    0000:1b:00.0  Available\n\
+             GPU#1    MXC500    0000:21:00.0  Available\n"
+        )
+        .as_deref(),
+        Some("2x MXC500")
+    );
+    assert_eq!(
+        parse_maca_gpu_list(
+            "GPU#0    MXC500    0000:1b:00.0  Available\n\
+             GPU#1    MXC600    0000:21:00.0  Available\n"
+        )
+        .as_deref(),
+        Some("MXC500, MXC600")
+    );
+    assert_eq!(parse_maca_gpu_list("\n  \n"), None);
+    assert_eq!(
+        parse_maca_gpu_list("mx-smi: no devices\n").as_deref(),
+        Some("mx-smi: no devices")
+    );
 }
 
 #[test]

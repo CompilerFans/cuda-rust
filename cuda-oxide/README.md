@@ -158,6 +158,18 @@ For native Windows (`x86_64-pc-windows-msvc`), see the [Windows Setup guide](cud
 - **Clang + libclang dev headers** (`clang-21` / `libclang-common-21-dev`) — needed by `bindgen` when building the host `cuda-bindings` crate
 - **Linux** (tested on Ubuntu 24.04) or **Windows x86_64 MSVC** (Windows 10 22H2 / Windows 11)
 
+### MetaX GPU (MXMACA)
+
+For MetaX C500+ GPUs, the `cuda-oxide` SIMT backend can target MXMACA
+instead of NVIDIA CUDA. Set `MACA_PATH` to the MXMACA SDK, point
+`CUDA_TOOLKIT_PATH` at its `cu-bridge` compatibility headers, and pass
+`--target maca` to `cargo oxide` commands (`cargo oxide doctor --target maca`,
+`cargo oxide run vecadd --target maca`, `cargo oxide test --target maca`). See
+the [MXMACA installation
+section](cuda-oxide-book/getting-started/installation.md#metax-gpu-mxmaca-support)
+for the full environment setup and limitations. The Tile (`cutile-rs`) stack
+targets NVIDIA CUDA only.
+
 ### Install
 
 #### cargo-oxide

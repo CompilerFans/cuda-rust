@@ -338,6 +338,16 @@ pub fn warn_for_default_build_arch(ctx: &Context, arch: Option<&str>) {
     }
 }
 
+/// Reject commands that only work on the CUDA backend when the selected
+/// backend is MACA, with the same exit code used by other fail-closed guards.
+pub fn reject_maca_for_command(ctx: &Context, command: &str, suggestion: &str) {
+    let target_backend = configured_target_backend_or_exit(ctx, None);
+    if target_backend == "maca" {
+        eprintln!("Error: {command} does not support the MACA target backend; {suggestion}");
+        std::process::exit(2);
+    }
+}
+
 // =============================================================================
 // Build command (compile only, don't run)
 // =============================================================================

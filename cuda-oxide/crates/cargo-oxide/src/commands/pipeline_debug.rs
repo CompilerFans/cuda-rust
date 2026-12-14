@@ -24,12 +24,14 @@ pub fn codegen_show_pipeline(
     example: &str,
     emit_nvvm_ir: bool,
     arch: Option<&str>,
+    target_backend: Option<&str>,
     no_fmad: bool,
     unchecked_indexing: bool,
     device_debug: DeviceDebug,
     materialize_cubin: bool,
 ) {
     let target_arch = configured_arch(ctx, arch);
+    let target_backend = configured_target_backend_or_exit(ctx, target_backend);
     let materialization = prepare_materialization(ctx, materialize_cubin, arch, emit_nvvm_ir);
     let example_dir = if ctx.is_workspace {
         resolve_example_dir(ctx, example)
@@ -38,6 +40,7 @@ pub fn codegen_show_pipeline(
     };
 
     if load_interop_config(&example_dir).is_some_and(|config| !config.device_crates.is_empty()) {
+        reject_unsupported_interop_target_backend(&target_backend);
         reject_interop_output_mode(emit_nvvm_ir, &materialization);
     }
 
@@ -48,23 +51,27 @@ pub fn codegen_show_pipeline(
     println!("=========================================");
     println!();
     let target_arch_label = configured_arch_label(ctx, arch);
-    match (
-        materialization.enabled(),
-        emit_nvvm_ir,
-        target_arch_label.as_deref(),
-    ) {
-        (true, _, Some(target_arch)) => {
-            println!("Output format: materialized cubin (arch: {target_arch})")
-        }
-        (false, true, Some(target_arch)) => {
-            println!("Output format: NVVM IR (arch: {})", target_arch)
-        }
-        (false, false, Some(target_arch)) => {
-            println!("Output format: PTX (arch override: {})", target_arch)
-        }
-        (false, false, None) => println!("Output format: PTX (auto-detected arch)"),
-        (true, _, None) | (false, true, None) => {
-            unreachable!("IR/final materialization requires a configured architecture")
+    if target_backend == "maca" {
+        println!("Output format: MXMACA device binary (target backend: maca)");
+    } else {
+        match (
+            materialization.enabled(),
+            emit_nvvm_ir,
+            target_arch_label.as_deref(),
+        ) {
+            (true, _, Some(target_arch)) => {
+                println!("Output format: materialized cubin (arch: {target_arch})")
+            }
+            (false, true, Some(target_arch)) => {
+                println!("Output format: NVVM IR (arch: {})", target_arch)
+            }
+            (false, false, Some(target_arch)) => {
+                println!("Output format: PTX (arch override: {})", target_arch)
+            }
+            (false, false, None) => println!("Output format: PTX (auto-detected arch)"),
+            (true, _, None) | (false, true, None) => {
+                unreachable!("IR/final materialization requires a configured architecture")
+            }
         }
     }
     println!();
@@ -102,6 +109,7 @@ pub fn codegen_show_pipeline(
     cmd.env("CUDA_OXIDE_DUMP_LLVM", "1");
     let fingerprint = pipeline_codegen_fingerprint(
         ctx,
+        Some(&target_backend),
         no_fmad,
         unchecked_indexing,
         device_debug,
@@ -109,15 +117,23 @@ pub fn codegen_show_pipeline(
         target_arch,
         &materialization,
     );
+    // Device crates (cuda-device) gate hardware-dependent constants such as
+    // WAVE_SIZE on this cfg; it must appear on every MACA device build.
+    let target_cfgs = if target_backend == "maca" {
+        vec!["cuda_oxide_target_maca".to_string()]
+    } else {
+        Vec::new()
+    };
     apply_codegen_configuration_or_exit(
         &mut cmd,
         ctx,
         CodegenProfilePolicy::ReleaseLike,
-        &[],
+        &target_cfgs,
         &fingerprint,
     );
 
     apply_output_mode(&mut cmd, emit_nvvm_ir, target_arch, &materialization);
+    apply_target_backend(&mut cmd, &target_backend);
 
     println!("Building {}...", example);
     println!();
